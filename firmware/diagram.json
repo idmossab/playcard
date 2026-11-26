@@ -41,8 +41,7 @@
     [ "esp:26", "relay1:IN", "orange", [] ],
     [ "relay1:VCC", "esp:5V", "red", [] ],
     [ "relay1:GND", "esp:GND.3", "black", [] ],
-    [ "relay1:COM", "esp:GND.3", "black", [] ],
-    [ "relay1:NO", "esp:4", "gold", [] ],
+    [ "esp:26", "esp:4", "gold", [] ],
 
     [ "esp:14", "r2:1", "green", [] ],
     [ "r2:2", "led2:A", "green", [] ],

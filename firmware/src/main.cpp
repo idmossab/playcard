@@ -16,7 +16,7 @@
 // ---------------- Settings ----------------
 const char*         READER_ID   = "machine-1";
 const int           COST_POINTS = 10;
-const unsigned long PULSE_MS    = 100;    // coin pulse length
+const unsigned long PULSE_MS    = 1000;   // TEMPORARY for debugging (real: 100) so the orange LED is easy to see
 const unsigned long GAME_MS     = 10000;  // 10 s in sim = 10 min real
 const unsigned long RESULT_MS   = 1500;   // how long a result stays on screen
 
@@ -84,10 +84,18 @@ void beepOk()    { beep(2000, 80); }
 void beepError() { beep(400, 150); delay(100); beep(400, 150); }
 
 // One coin pulse on GPIO26. Like pressing the coin switch for PULSE_MS.
+void logCoinIn();  // defined in the SIMULATION ONLY block below
+
 void coinPulse() {
   digitalWrite(PIN_COIN_OUT, HIGH);
+  Serial.println("[READER] pulse ON");
+  delay(5);
+  logCoinIn();  // loop() is blocked during delay(), so check GPIO4 here too
   delay(PULSE_MS);
   digitalWrite(PIN_COIN_OUT, LOW);
+  Serial.println("[READER] pulse OFF");
+  delay(5);
+  logCoinIn();
 }
 
 // Card UID bytes -> "AA:BB:CC:DD" (uppercase, works for 4 or 7 byte UIDs).
@@ -144,14 +152,19 @@ void handleTap(const String& uid) {
 }
 
 // ================= SIMULATION ONLY: the arcade machine =================
-// The relay (standing in for the PC817 transistor) pulls GPIO4 to GND
-// while GPIO26 is HIGH. A falling edge on GPIO4 = one coin inserted.
+// SIMULATION ONLY – real hardware uses PC817: GPIO4 is replaced by the
+// machine's coin signal wire (active low, FALLING).
+// In Wokwi the relay did not reliably pull GPIO4 low, so diagram.json wires
+// GPIO26 straight to GPIO4: a RISING edge on GPIO4 = one coin inserted.
+// The relay is still driven by GPIO26, but only as a visual indicator.
 volatile int           credits      = 0;
 volatile unsigned long lastCoinEdge = 0;
+int                    lastCoinLevel = -1;  // for the GPIO4 change log
+int                    creditsSeen  = 0;    // for the "credit received" log
 bool                   gameRunning  = false;
 unsigned long          gameStartedAt = 0;
 
-// Interrupt routine: runs the instant GPIO4 goes HIGH->LOW. Keep it tiny.
+// Interrupt routine: runs the instant GPIO4 goes LOW->HIGH. Keep it tiny.
 // IRAM_ATTR puts it in fast RAM, which the ESP32 requires for interrupts.
 void IRAM_ATTR onCoin() {
   unsigned long now = millis();
@@ -159,7 +172,19 @@ void IRAM_ATTR onCoin() {
   lastCoinEdge = now;
 }
 
+// Serial can't be used inside an interrupt, so log GPIO4 by polling.
+void logCoinIn() {
+  int level = digitalRead(PIN_COIN_IN);
+  if (level != lastCoinLevel) {
+    Serial.printf("[MACHINE] GPIO4 = %s\n", level ? "HIGH" : "LOW");
+    lastCoinLevel = level;
+  }
+}
+
 void machineLoop() {
+  logCoinIn();
+  if (credits > creditsSeen) Serial.printf("[MACHINE] credit received (credits %d)\n", credits);
+  creditsSeen = credits;
   if (!gameRunning && credits > 0) {
     noInterrupts();  // credits is shared with the interrupt; change it safely
     credits--;
@@ -168,12 +193,13 @@ void machineLoop() {
     gameRunning = true;
     gameStartedAt = millis();
     digitalWrite(PIN_GAME_LED, HIGH);
+    creditsSeen = left;
     Serial.printf("[MACHINE] coin accepted, game started (credits left %d)\n", left);
   }
   if (gameRunning && millis() - gameStartedAt >= GAME_MS) {
     gameRunning = false;
     digitalWrite(PIN_GAME_LED, LOW);
-    Serial.println("[MACHINE] game over");
+    Serial.printf("[MACHINE] game over (credits waiting %d)\n", credits);
   }
 }
 // ======================= end SIMULATION ONLY ===========================
@@ -193,8 +219,9 @@ void setup() {
 
   // SIMULATION ONLY
   pinMode(PIN_GAME_LED, OUTPUT);
-  pinMode(PIN_COIN_IN, INPUT_PULLUP);  // idle HIGH, relay pulls it LOW
-  attachInterrupt(digitalPinToInterrupt(PIN_COIN_IN), onCoin, FALLING);
+  // Real hardware would be INPUT_PULLUP + FALLING (PC817 pulls the line low).
+  pinMode(PIN_COIN_IN, INPUT_PULLDOWN);  // idle LOW, GPIO26 wire drives it HIGH
+  attachInterrupt(digitalPinToInterrupt(PIN_COIN_IN), onCoin, RISING);
 
   Serial.printf("[READER] %s started, cost %d points\n", READER_ID, COST_POINTS);
   showReady();
