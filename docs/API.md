@@ -10,6 +10,18 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
   (if the same `request_id` arrives twice, the backend returns the first answer and does not charge again).
 - Cards are **never deleted**, only blocked.
 
+### Staff auth
+
+- A staff member (admin or cashier) logs in with `POST /api/login` and gets a **token**.
+- Every staff request sends it: `Authorization: Bearer <token>`.
+- A token works for **12 hours**. It is kept **in memory** only: after a server restart, everyone logs in again.
+- Missing, unknown or expired token → `401 { "ok": false, "error": "unauthorized" }`.
+- Logged in but the role is not allowed → `403 { "ok": false, "error": "forbidden" }`.
+- Passwords are stored only as **bcrypt** hashes, never in plain text, never in the logs.
+- **First admin:** when the `users` table is empty, the server creates the user `admin` (role `admin`)
+  from the environment variable `PANDA_ADMIN_PASSWORD`. Without it, the server stops with a message.
+  Once users exist, the variable is ignored.
+
 ## Status codes
 
 | Code | Meaning |
@@ -37,7 +49,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 9 | POST | `/api/extensions` | Cashier | ✅ defined |
 | 10 | POST | `/api/cards/replace` | Cashier | ✅ defined |
 | 11 | GET | `/api/tv` | TV | ✅ defined |
-| 12 | POST | `/api/login` | Cashier / Admin | ⏳ |
+| 12 | POST | `/api/login` (+ `/api/logout`, `/api/me`) | Cashier / Admin | ✅ defined |
 | 13 | GET / PUT | `/api/settings` | Admin | ⏳ |
 | 14 | GET / POST | `/api/devices` | Admin | ⏳ |
 | 15 | POST | `/api/cards/block` | Admin | ✅ defined |
@@ -740,6 +752,54 @@ All ledger rows are made by the cashier device. Steps 4 to 12 run in one SQL tra
 **Response**
 ```json
 200 { "ok": true }
+```
+
+---
+
+## Staff
+
+### 12. POST `/api/login` — staff login
+
+**Who:** a staff page (cashier or admin). No `X-Device-Key`, no token: this is where the token comes from.
+
+**Request**
+```json
+{ "username": "admin", "password": "..." }
+```
+
+**Backend steps**
+1. `username` or `password` empty → `400 bad_request`
+2. Unknown user **or** wrong password → `401 bad_credentials`
+   (the same answer, and about the same time, for both: nobody can guess usernames)
+3. Create a token (32 random bytes, hex), valid 12 hours
+4. Return `200`
+
+**Responses**
+```json
+200 { "ok": true, "token": "3f9a…(64 hex)", "username": "admin", "role": "admin", "expires_at": "08:09" }
+400 { "ok": false, "error": "bad_request" }
+401 { "ok": false, "error": "bad_credentials" }
+```
+`expires_at` is `HH:MM` in Casablanca time.
+
+### POST `/api/logout` — end the session
+
+**Who:** a logged-in staff member (`Authorization: Bearer <token>`). No body.
+The token is removed: using it again gives `401 unauthorized`.
+
+```json
+200 { "ok": true }
+401 { "ok": false, "error": "unauthorized" }
+```
+
+### GET `/api/me` — who am I?
+
+**Who:** a logged-in staff member (`Authorization: Bearer <token>`). No body.
+Used to check a token (like `GET /api/device/me` for devices).
+
+```json
+200 { "ok": true, "username": "admin", "role": "admin" }
+401 { "ok": false, "error": "unauthorized" }
 ```
 
 ---

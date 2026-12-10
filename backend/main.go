@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 
 	"panda-land/db"
 	"panda-land/internal/handler"
 	"panda-land/internal/middleware"
+	"panda-land/internal/service"
+	"panda-land/internal/tokens"
 )
 
 func main() {
@@ -18,7 +21,19 @@ func main() {
 	defer conn.Close()
 	log.Println("database ready")
 
+	if err := service.EnsureFirstAdmin(conn, os.Getenv("PANDA_ADMIN_PASSWORD")); err != nil {
+		log.Fatal("first admin: ", err)
+	}
+	tokenStore := tokens.NewStore()
+
 	mux := http.NewServeMux()
+
+	// Staff (admin, cashier): login token in "Authorization: Bearer <token>".
+	mux.Handle("POST /api/login", handler.Login(conn, tokenStore))
+	mux.Handle("POST /api/logout", middleware.StaffAuth(tokenStore, handler.Logout(tokenStore)))
+	mux.Handle("GET /api/me", middleware.StaffAuth(tokenStore, http.HandlerFunc(handler.Me)))
+
+	// Devices: key in "X-Device-Key".
 	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d, _ := middleware.DeviceFrom(r.Context())
 		w.Header().Set("Content-Type", "application/json")
