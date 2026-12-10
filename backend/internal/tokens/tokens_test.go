@@ -32,3 +32,27 @@ func TestTokenStore(t *testing.T) {
 		t.Error("removed token was found")
 	}
 }
+
+// TestRemoveUser: every token of the user is removed, the tokens of another user stay.
+func TestRemoveUser(t *testing.T) {
+	s := NewStore()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	karim := User{ID: 2, Username: "karim", Role: "cashier"}
+	admin := User{ID: 1, Username: "admin", Role: "admin"}
+
+	karimPhone, _, _ := s.Create(karim, now)
+	karimPC, _, _ := s.Create(karim, now)
+	adminToken, _, _ := s.Create(admin, now)
+
+	s.RemoveUser(karim.ID)
+
+	if _, ok := s.Find(karimPhone, now); ok {
+		t.Error("karim's first token was not removed")
+	}
+	if _, ok := s.Find(karimPC, now); ok {
+		t.Error("karim's second token was not removed")
+	}
+	if _, ok := s.Find(adminToken, now); !ok {
+		t.Error("admin's token was removed too")
+	}
+}

@@ -44,7 +44,8 @@ func EnsureFirstAdmin(conn *sql.DB, adminPassword string) error {
 	if err != nil {
 		return err
 	}
-	return store.InsertUser(conn, "admin", hash, "admin")
+	_, err = store.InsertUser(conn, "admin", hash, "admin")
+	return err
 }
 
 // LogIn checks the username and password and gives a new token.

@@ -75,6 +75,17 @@ func (s *Store) Remove(token string) {
 	delete(s.tokens, token)
 }
 
+// RemoveUser deletes every token of this user (after a password change).
+func (s *Store) RemoveUser(userID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token, e := range s.tokens {
+		if e.user.ID == userID {
+			delete(s.tokens, token) // deleting while ranging over a map is allowed in Go
+		}
+	}
+}
+
 // randomToken returns 32 random bytes from crypto/rand, as 64 hex characters.
 func randomToken() (string, error) {
 	b := make([]byte, 32)

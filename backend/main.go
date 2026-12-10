@@ -32,6 +32,7 @@ func main() {
 	mux.Handle("POST /api/login", handler.Login(conn, tokenStore))
 	mux.Handle("POST /api/logout", middleware.StaffAuth(tokenStore, handler.Logout(tokenStore)))
 	mux.Handle("GET /api/me", middleware.StaffAuth(tokenStore, http.HandlerFunc(handler.Me)))
+	mux.Handle("POST /api/me/password", middleware.StaffAuth(tokenStore, handler.ChangeMyPassword(conn, tokenStore)))
 
 	// Cashier screen: staff token, role cashier or admin.
 	cashier := func(h http.Handler) http.Handler {
@@ -50,6 +51,9 @@ func main() {
 	}
 	mux.Handle("POST /api/cards/block", admin(handler.CardStatus(conn, "blocked")))
 	mux.Handle("POST /api/cards/unblock", admin(handler.CardStatus(conn, "active")))
+	mux.Handle("POST /api/users", admin(handler.CreateUser(conn)))
+	mux.Handle("GET /api/users", admin(handler.ListUsers(conn)))
+	mux.Handle("POST /api/users/password", admin(handler.ResetPassword(conn, tokenStore)))
 
 	// Devices: key in "X-Device-Key".
 	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

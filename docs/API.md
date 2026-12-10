@@ -862,6 +862,87 @@ Used to check a token (like `GET /api/device/me` for devices).
 
 ---
 
+## Users
+
+Staff accounts. **Password rule** (everywhere): at least **8 characters** (and at most 72 bytes, the bcrypt limit).
+No answer ever contains a password or a hash, and they are never written to the logs.
+
+### POST `/api/users` — create a staff user
+
+**Who:** role `admin` only (`Authorization: Bearer <token>`)
+
+**Request**
+```json
+{ "username": "karim", "password": "...", "role": "cashier" }
+```
+
+**Backend steps**
+1. Token missing, unknown or expired → `401 unauthorized`; role is not `admin` → `403 forbidden`
+2. `username` empty (spaces at the start and end are removed first), or password breaks the rule → `400 bad_request`
+3. `role` is not `cashier` or `admin` → `400 bad_role`
+4. `username` already exists → `409 username_taken`
+5. Save the user with the bcrypt hash of the password → `200`
+
+**Responses**
+```json
+200 { "ok": true, "id": 2, "username": "karim", "role": "cashier" }
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "bad_role" }
+409 { "ok": false, "error": "username_taken" }
+```
+
+### GET `/api/users` — list the staff users
+
+**Who:** role `admin` only. No body.
+
+```json
+200 { "ok": true, "users": [ { "id": 1, "username": "admin", "role": "admin" }, { "id": 2, "username": "karim", "role": "cashier" } ] }
+```
+
+### POST `/api/users/password` — reset another user's password
+
+**Who:** role `admin` only
+
+**Request**
+```json
+{ "username": "karim", "new_password": "..." }
+```
+
+**Backend steps**
+1. User not found → `404 unknown_user`
+2. New password breaks the rule → `400 bad_request`
+3. Save the new hash, then remove **all** that user's tokens: they must log in again → `200`
+
+**Responses**
+```json
+200 { "ok": true }
+400 { "ok": false, "error": "bad_request" }
+404 { "ok": false, "error": "unknown_user" }
+```
+
+### POST `/api/me/password` — change my own password
+
+**Who:** any logged-in staff (`Authorization: Bearer <token>`), any role
+
+**Request**
+```json
+{ "old_password": "...", "new_password": "..." }
+```
+
+**Backend steps**
+1. Old password wrong → `401 bad_credentials`
+2. New password breaks the rule → `400 bad_request`
+3. Save the new hash, then remove **all** my tokens (this one too): log in again with the new password → `200`
+
+**Responses**
+```json
+200 { "ok": true }
+400 { "ok": false, "error": "bad_request" }
+401 { "ok": false, "error": "bad_credentials" }
+```
+
+---
+
 ## Template (copy for each new endpoint)
 
 ```
