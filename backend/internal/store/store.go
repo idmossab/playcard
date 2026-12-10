@@ -31,11 +31,36 @@ func CardByRequestID(tx *sql.Tx, requestID string) (cardID int64, found bool, er
 	return cardID, err == nil, err
 }
 
-// InsertLedger adds one row made by a device (money_mad = 0).
-func InsertLedger(tx *sql.Tx, cardID, points int64, typ string, deviceID int64, requestID string) error {
+// InsertLedger adds one row made by a device.
+func InsertLedger(tx *sql.Tx, cardID, points, moneyMAD int64, typ string, deviceID int64, requestID string) error {
 	_, err := tx.Exec(
-		`INSERT INTO ledger (card_id, points, money_mad, type, device_id, request_id) VALUES (?, ?, 0, ?, ?, ?)`,
-		cardID, points, typ, deviceID, requestID,
+		`INSERT INTO ledger (card_id, points, money_mad, type, device_id, request_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		cardID, points, moneyMAD, typ, deviceID, requestID,
 	)
 	return err
+}
+
+// InsertCard adds a new active card and returns its id. An empty phone is stored as NULL.
+func InsertCard(tx *sql.Tx, uid string, number, typ int64, parentName, parentPhone string) (int64, error) {
+	res, err := tx.Exec(
+		`INSERT INTO cards (uid, number, type, parent_name, parent_phone) VALUES (?, ?, ?, ?, NULLIF(?, ''))`,
+		uid, number, typ, parentName, parentPhone,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// InsertChild adds one child to a card.
+func InsertChild(tx *sql.Tx, cardID int64, name string) error {
+	_, err := tx.Exec(`INSERT INTO children (card_id, name) VALUES (?, ?)`, cardID, name)
+	return err
+}
+
+// SettingInt reads a number from the settings table (values are stored as text).
+func SettingInt(tx *sql.Tx, key string) (int64, error) {
+	var v int64
+	err := tx.QueryRow(`SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?`, key).Scan(&v)
+	return v, err
 }

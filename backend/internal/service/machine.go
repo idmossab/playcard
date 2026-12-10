@@ -64,7 +64,7 @@ func MachineTap(ctx context.Context, conn *sql.DB, deviceID int64, kind string, 
 		return balance, ErrNotEnoughPoints
 	}
 
-	if err := store.InsertLedger(tx, cardID, -*price, "machine", deviceID, requestID); err != nil {
+	if err := store.InsertLedger(tx, cardID, -*price, 0, "machine", deviceID, requestID); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(); err != nil {

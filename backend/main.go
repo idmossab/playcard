@@ -25,6 +25,7 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": d.ID, "name": d.Name, "kind": d.Kind})
 	})))
 	mux.Handle("POST /api/machine/tap", middleware.DeviceAuth(conn, handler.MachineTap(conn)))
+	mux.Handle("POST /api/cards", middleware.DeviceAuth(conn, handler.SellCard(conn)))
 
 	log.Println("server running on :8000")
 	log.Fatal(http.ListenAndServe(":8000", mux))
