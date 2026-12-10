@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
 
 	"panda-land/db"
+	"panda-land/internal/middleware"
 )
 
 func main() {
@@ -16,6 +18,11 @@ func main() {
 	log.Println("database ready")
 
 	mux := http.NewServeMux()
+	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d, _ := middleware.DeviceFrom(r.Context())
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": d.ID, "name": d.Name, "kind": d.Kind})
+	})))
 
 	log.Println("server running on :8000")
 	log.Fatal(http.ListenAndServe(":8000", mux))
