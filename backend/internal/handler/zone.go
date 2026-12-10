@@ -37,7 +37,7 @@ func ZoneCard(conn *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrUnknownCard):
 			writeJSON(w, http.StatusNotFound, map[string]any{"ok": false, "error": err.Error()})
-		case errors.Is(err, service.ErrSessionAlreadyOpen), errors.Is(err, service.ErrHallClosed):
+		case errors.Is(err, service.ErrHallClosed):
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 		default:
 			log.Println("zone card:", err)
@@ -46,15 +46,21 @@ func ZoneCard(conn *sql.DB) http.HandlerFunc {
 	}
 }
 
-// zoneCardAnswer builds the 200 answer. A waiting card gets "waiting";
-// a card with no session gets "zone_full" and "waiting_count".
+// zoneCardAnswer builds the 200 answer. A card inside gets "inside", a waiting card
+// gets "waiting"; a card with no session gets "zone_full" and "waiting_count".
 func zoneCardAnswer(info service.ZoneCardInfo) map[string]any {
 	answer := map[string]any{
 		"ok":       true,
 		"card":     zoneCardJSON(info.Card),
 		"packages": zonePackagesJSON(info.Packages),
 	}
-	if info.Waiting != nil {
+	if info.Inside != nil {
+		answer["inside"] = map[string]any{
+			"number":   info.Card.Number,
+			"ends_at":  info.Inside.EndsAt,
+			"children": sessionKidsJSON(info.Inside.Kids),
+		}
+	} else if info.Waiting != nil {
 		answer["waiting"] = map[string]any{
 			"position":  info.Waiting.Position,
 			"your_turn": info.Waiting.YourTurn,

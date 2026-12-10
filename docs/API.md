@@ -120,8 +120,8 @@ X-Device-Key: <zone-door api_key>
 3. `card_uid` empty → `400 bad_request`
 4. Card not found → `404 unknown_card`
 5. Card blocked → `403 card_blocked`
-6. Card already has an `active` session → `409 session_already_open`
-   (a card with a `waiting` session gets `200` with `"waiting"`, see below)
+6. Card already has an `active` session → `200` with `"inside"` (see below);
+   a card with a `waiting` session gets `200` with `"waiting"`
 7. Hall closed now (before opening or from closing time, settings `hours_mon` … `hours_sun`,
    e.g. `"10:00-20:00"`, local time Africa/Casablanca) → `409 hall_closed`
 8. Build the 3 packages with the price for the card type
@@ -151,7 +151,6 @@ Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h 
 403 { "ok": false, "error": "not_a_zone_door" }
 403 { "ok": false, "error": "card_blocked" }
 404 { "ok": false, "error": "unknown_card" }
-409 { "ok": false, "error": "session_already_open" }
 409 { "ok": false, "error": "hall_closed" }
 ```
 The end of the `200` answer depends on the card:
@@ -160,11 +159,16 @@ The end of the `200` answer depends on the card:
 - **waiting session:** instead of those two fields,
   `"waiting": { "position": 1, "your_turn": true, "package": "2h" }`
   (`your_turn` = first in line and enough free places; `package` = the one chosen when it started waiting).
+- **active session (children inside):** instead of those two fields,
+  `"inside": { "number": 1, "ends_at": "20:23", "children": [ { "name": "Adam", "state": "inside" }, { "name": "Sara", "state": "temp_out" } ] }`
+  (every child of the session with its state `inside`, `temp_out` or `out`; `ends_at` is Casablanca time).
+  `/api/zone/enter` still answers `409 session_already_open` for this card.
 
 **Tablet after the answer**
 - `200` → show the card and the packages; only `allowed: true` packages can be chosen
 - `200` with `zone_full: true` or `waiting_count > 0` → warn the parent: they will wait
 - `200` with `waiting` → show the position; if `your_turn`, let them enter
+- `200` with `inside` → show the children; let the parent choose a short break, coming back or leaving (`/api/zone/exit`)
 - anything else → show the error
 
 ---

@@ -7,7 +7,7 @@ const LONG_WAIT_MS = 30 * 1000 // screens where the parent has to choose
 const SHORT_WAIT_MS = 8 * 1000 // result screens: the next family is waiting
 
 // The screens where the parent still has something to choose: they keep the long wait.
-const CHOICE_SCREENS = ['packages', 'waiting', 'retry']
+const CHOICE_SCREENS = ['packages', 'waiting', 'inside', 'confirm', 'retry']
 
 // The text for each "reason" a package can not be chosen.
 const REASONS = {
@@ -17,7 +17,6 @@ const REASONS = {
 
 // The message for each error code of POST /api/zone/card.
 const CARD_ERRORS = {
-  session_already_open: 'This card is inside the zone.',
   hall_closed: 'The hall is closed.',
   unknown_card: 'Unknown card.',
   card_blocked: 'This card is blocked. Please see the cashier.',
@@ -34,17 +33,37 @@ const ENTER_ERRORS = {
   bad_package: 'Please choose a package.',
 }
 
+// The message for each error code of POST /api/zone/exit.
+const EXIT_ERRORS = {
+  time_over: 'Time is over. Please see the cashier.',
+  bad_state: 'This child is already out.',
+  no_open_session: 'This card is not in the zone.',
+  child_not_in_session: 'This child is not on this card.',
+  unknown_card: 'Unknown card.',
+}
+
+// The words shown on a child's tile for each state.
+const KID_STATES = {
+  inside: 'Inside',
+  temp_out: 'Out for a moment',
+  out: 'Left',
+}
+
 // What the tablet shows. The page is always on exactly one of these screens:
 //   { kind: 'idle' }                                "Tap your card"
 //   { kind: 'reading' }                             while the backend reads the card
 //   { kind: 'packages', answer, uid, busy }         a card with no session: the packages
 //   { kind: 'waiting', answer, uid, busy }          a card on the waiting list
+//   { kind: 'inside', answer, uid, selected, busy } a card inside: choose children and an action
+//   { kind: 'confirm', answer, uid, selected, busy } "leave for good?" Yes / No
 //   { kind: 'welcome', endsAt, balance }            green: the children can go in
 //   { kind: 'queued', position }                    yellow: the card joined the waiting list
-//   { kind: 'retry', request }                      no answer: "Try again" sends the same request
+//   { kind: 'done', text, note }                    green: the exit went well
+//   { kind: 'retry', path, request }                no answer: "Try again" sends the same request
 //   { kind: 'message', text }                       an error for this card
 //   { kind: 'out' }                                 the backend can not be reached
-// busy is true while an entry is being sent: then every button is greyed out.
+// busy is true while an entry or exit is being sent: then every button is greyed out.
+// selected is the list of the children's names the parent has tapped.
 const IDLE = { kind: 'idle' }
 
 // Zone is the tablet at the zone door. Open it as /zone?key=<the zone door's device key>.
@@ -87,10 +106,52 @@ export default function Zone() {
     setScreen(screenForEntry(status, data, request))
   }
 
+  // toggleChild selects or unselects one child on the inside screen.
+  function toggleChild(name) {
+    const selected = screen.selected.includes(name)
+      ? screen.selected.filter((n) => n !== name)
+      : [...screen.selected, name]
+    setScreen({ ...screen, selected })
+  }
+
+  // exit runs when an action button is tapped ("final" first goes to the confirm screen).
+  function exit(action) {
+    if (action === 'final' && screen.kind === 'inside') {
+      setScreen({ ...screen, kind: 'confirm' })
+      return
+    }
+    sendExit({ card_uid: screen.uid, children: screen.selected, action }, screen.answer.inside.ends_at)
+  }
+
+  // sendExit sends one exit request. Exit has no request_id: sending it again is safe,
+  // at worst the backend answers bad_state.
+  async function sendExit(request, endsAt) {
+    setScreen({ ...screen, busy: true })
+    const { status, data } = await apiPost('/api/zone/exit', request, { 'X-Device-Key': key })
+    setScreen(screenForExit(status, data, request, endsAt))
+  }
+
+  // retry sends the request of the "Try again" screen again, to the same place.
+  function retry() {
+    if (screen.path === '/api/zone/exit') {
+      sendExit(screen.request, screen.endsAt)
+    } else {
+      sendEntry(screen.request)
+    }
+  }
+
   return (
     <div className="zone" onPointerDown={() => setLastTouch(Date.now())}>
       <CardReaderInput onCard={readCard} />
-      <ZoneScreen screen={screen} onChoose={choose} onRetry={sendEntry} onCancel={() => setScreen(IDLE)} />
+      <ZoneScreen
+        screen={screen}
+        onChoose={choose}
+        onToggle={toggleChild}
+        onExit={exit}
+        onNo={() => setScreen({ ...screen, kind: 'inside' })}
+        onRetry={retry}
+        onCancel={() => setScreen(IDLE)}
+      />
     </div>
   )
 }
@@ -100,6 +161,9 @@ export default function Zone() {
 function screenForAnswer(status, data, uid) {
   if (status === 0 || status === 401) {
     return { kind: 'out' }
+  }
+  if (status === 200 && data.inside) {
+    return { kind: 'inside', answer: data, uid, selected: firstSelection(data), busy: false }
   }
   if (status === 200 && data.waiting) {
     return { kind: 'waiting', answer: data, uid, busy: false }
@@ -113,7 +177,7 @@ function screenForAnswer(status, data, uid) {
 // screenForEntry chooses the screen from the backend's answer to POST /api/zone/enter.
 function screenForEntry(status, data, request) {
   if (status === 0) {
-    return { kind: 'retry', request } // keep the request (and its request_id) for "Try again"
+    return { kind: 'retry', path: '/api/zone/enter', request } // keep the request (and its request_id) for "Try again"
   }
   if (status === 401) {
     return { kind: 'out' }
@@ -131,6 +195,38 @@ function screenForEntry(status, data, request) {
     return { kind: 'message', text: `Not your turn yet. You are number ${data.position}.` }
   }
   return { kind: 'message', text: errorText(data, ENTER_ERRORS) }
+}
+
+// firstSelection: a type 1 card has one child, so it is already selected. Type 2: nobody yet.
+function firstSelection(data) {
+  const kids = data.inside.children
+  if (data.card.type === 1 && kids.length === 1 && kids[0].state !== 'out') {
+    return [kids[0].name]
+  }
+  return []
+}
+
+// screenForExit chooses the screen from the backend's answer to POST /api/zone/exit.
+// endsAt is kept in the retry screen, for the "can come back before" text.
+function screenForExit(status, data, request, endsAt) {
+  if (status === 0) {
+    return { kind: 'retry', path: '/api/zone/exit', request, endsAt }
+  }
+  if (status === 401) {
+    return { kind: 'out' }
+  }
+  if (status !== 200) {
+    return { kind: 'message', text: errorText(data, EXIT_ERRORS) }
+  }
+  const names = request.children.join(' and ')
+  if (request.action === 'temp') {
+    return { kind: 'done', text: `${names} can come back before ${endsAt}.` }
+  }
+  if (request.action === 'back') {
+    return { kind: 'done', text: `Welcome back, ${names}!` }
+  }
+  const note = data.session_status === 'finished' ? 'Session closed.' : ''
+  return { kind: 'done', text: 'Goodbye! See you soon.', note }
 }
 
 // errorText turns an error code into a sentence, using one of the lists above.
@@ -167,7 +263,7 @@ function CardReaderInput({ onCard }) {
 }
 
 // ZoneScreen draws the current screen.
-function ZoneScreen({ screen, onChoose, onRetry, onCancel }) {
+function ZoneScreen({ screen, onChoose, onToggle, onExit, onNo, onRetry, onCancel }) {
   if (screen.kind === 'out') {
     return <OutOfService />
   }
@@ -180,6 +276,15 @@ function ZoneScreen({ screen, onChoose, onRetry, onCancel }) {
   if (screen.kind === 'waiting') {
     return <WaitingInfo screen={screen} onChoose={onChoose} onCancel={onCancel} />
   }
+  if (screen.kind === 'inside') {
+    return <InsideChoice screen={screen} onToggle={onToggle} onExit={onExit} onCancel={onCancel} />
+  }
+  if (screen.kind === 'confirm') {
+    return <ConfirmLeave screen={screen} onYes={() => onExit('final')} onNo={onNo} />
+  }
+  if (screen.kind === 'done') {
+    return <Done text={screen.text} note={screen.note} />
+  }
   if (screen.kind === 'welcome') {
     return <Welcome endsAt={screen.endsAt} balance={screen.balance} />
   }
@@ -187,7 +292,7 @@ function ZoneScreen({ screen, onChoose, onRetry, onCancel }) {
     return <Queued position={screen.position} />
   }
   if (screen.kind === 'retry') {
-    return <TryAgain onRetry={() => onRetry(screen.request)} onCancel={onCancel} />
+    return <TryAgain onRetry={onRetry} onCancel={onCancel} />
   }
   if (screen.kind === 'message') {
     return <BigText text={screen.text} onCancel={onCancel} />
@@ -287,6 +392,80 @@ function WaitingInfo({ screen, onChoose, onCancel }) {
         )}
       </div>
       {waiting.your_turn && <CancelButton onCancel={onCancel} busy={screen.busy} />}
+    </div>
+  )
+}
+
+// InsideChoice is shown for a card whose children are inside: the parent taps
+// the children, then one action. A button works only if it makes sense for every selected child.
+function InsideChoice({ screen, onToggle, onExit, onCancel }) {
+  const inside = screen.answer.inside
+  // The states of the selected children, e.g. ["inside", "temp_out"].
+  const states = inside.children.filter((k) => screen.selected.includes(k.name)).map((k) => k.state)
+  const someone = states.length > 0
+  const canTemp = someone && states.every((s) => s === 'inside')
+  const canBack = someone && states.every((s) => s === 'temp_out')
+
+  return (
+    <div className="zone-page">
+      <div className="zone-medium">
+        Card #{inside.number} - ends at {inside.ends_at}
+      </div>
+      <div className="kid-tiles">
+        {inside.children.map((k) => (
+          <KidTile key={k.name} kid={k} selected={screen.selected.includes(k.name)} busy={screen.busy} onToggle={() => onToggle(k.name)} />
+        ))}
+      </div>
+      <div className="exit-buttons">
+        <button className="exit-button" disabled={!canTemp || screen.busy} onClick={() => onExit('temp')}>
+          Short break
+        </button>
+        <button className="exit-button" disabled={!canBack || screen.busy} onClick={() => onExit('back')}>
+          Coming back
+        </button>
+        <button className="exit-button exit-final" disabled={!someone || screen.busy} onClick={() => onExit('final')}>
+          Leaving for good
+        </button>
+      </div>
+      <CancelButton onCancel={onCancel} busy={screen.busy} />
+    </div>
+  )
+}
+
+// KidTile is one big toggle tile: the child's name and state. A child who has left can not be chosen.
+function KidTile({ kid, selected, busy, onToggle }) {
+  return (
+    <button className={selected ? 'kid-toggle kid-selected' : 'kid-toggle'} disabled={kid.state === 'out' || busy} onClick={onToggle}>
+      <span className="kid-toggle-name">{kid.name}</span>
+      <span>{KID_STATES[kid.state] || kid.state}</span>
+    </button>
+  )
+}
+
+// ConfirmLeave asks before the children leave for good.
+function ConfirmLeave({ screen, onYes, onNo }) {
+  return (
+    <div className="zone-center">
+      <div className="zone-big">{screen.selected.join(' and ')} leave for good.</div>
+      <div className="zone-medium">The remaining time is lost.</div>
+      <div className="exit-buttons">
+        <button className="zone-enter-now" disabled={screen.busy} onClick={onYes}>
+          Yes
+        </button>
+        <button className="zone-enter-now zone-no" disabled={screen.busy} onClick={onNo}>
+          No
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Done is the big green screen after an exit action.
+function Done({ text, note }) {
+  return (
+    <div className="zone-center zone-welcome">
+      <div className="zone-big">{text}</div>
+      {note && <div className="zone-medium">{note}</div>}
     </div>
   )
 }

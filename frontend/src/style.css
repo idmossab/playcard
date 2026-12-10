@@ -847,3 +847,71 @@ h1 {
 .zone-cancel:disabled {
   background: #bdbdbd;
 }
+
+/* Zone tablet: the inside screen (children tiles and exit actions). */
+.kid-tiles {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2rem;
+}
+
+.kid-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  border: 6px solid #bdbdbd;
+  border-radius: 2rem;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  font-size: 2.5rem;
+}
+
+.kid-selected {
+  border-color: #1565c0;
+  background: #e3f0ff;
+}
+
+.kid-toggle:disabled {
+  color: #999;
+  background: #eee;
+}
+
+.kid-toggle-name {
+  font-size: 4.5rem;
+  font-weight: bold;
+}
+
+.exit-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 2rem;
+}
+
+.exit-button {
+  flex: 1;
+  padding: 1.5rem;
+  border: none;
+  border-radius: 1.5rem;
+  background: #1565c0;
+  color: #fff;
+  font: inherit;
+  font-size: 2.5rem;
+  font-weight: bold;
+}
+
+.exit-final {
+  background: #c62828;
+}
+
+.zone-no {
+  background: #757575;
+}
+
+.exit-button:disabled {
+  background: #d6d6d6;
+  color: #777;
+}

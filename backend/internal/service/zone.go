@@ -44,11 +44,18 @@ type WaitingInfo struct {
 	Package  string // the package chosen when it started waiting
 }
 
+// InsideInfo describes a card whose children are in the zone now.
+type InsideInfo struct {
+	EndsAt string             // "20:23", Casablanca time
+	Kids   []store.SessionKid // every child of the session, with their state
+}
+
 // ZoneCardInfo is what the zone tablet shows after a tap.
 type ZoneCardInfo struct {
 	Card         store.Card
 	Packages     []ZonePackage
 	Waiting      *WaitingInfo // nil when the card is not waiting
+	Inside       *InsideInfo  // nil when the card has no active session
 	ZoneFull     bool         // only for a card with no session: no room for its children now
 	WaitingCount int          // only for a card with no session: cards already waiting
 }
@@ -74,7 +81,7 @@ func ZoneCard(conn *sql.DB, kind, cardUID string, now time.Time) (ZoneCardInfo, 
 	}
 
 	info := ZoneCardInfo{Card: card}
-	if err := addWaitingInfo(conn, settings, &info); err != nil {
+	if err := addSessionInfo(conn, settings, &info); err != nil {
 		return ZoneCardInfo{}, err
 	}
 	info.Packages, err = zonePackages(now, settings, card.Type, card.Balance)
@@ -84,8 +91,8 @@ func ZoneCard(conn *sql.DB, kind, cardUID string, now time.Time) (ZoneCardInfo, 
 	return info, nil
 }
 
-// addWaitingInfo refuses a card that is already inside, and fills the waiting list info.
-func addWaitingInfo(conn *sql.DB, settings map[string]string, info *ZoneCardInfo) error {
+// addSessionInfo fills the inside info (active session) or the waiting list info.
+func addSessionInfo(conn *sql.DB, settings map[string]string, info *ZoneCardInfo) error {
 	// The session functions work inside a transaction. We only read: no commit.
 	tx, err := conn.Begin()
 	if err != nil {
@@ -98,7 +105,12 @@ func addWaitingInfo(conn *sql.DB, settings map[string]string, info *ZoneCardInfo
 		return err
 	}
 	if open && session.Status == "active" {
-		return ErrSessionAlreadyOpen
+		kids, err := store.SessionKids(tx, session.ID)
+		if err != nil {
+			return err
+		}
+		info.Inside = &InsideInfo{EndsAt: localClock(session.EndsAt), Kids: kids}
+		return nil
 	}
 
 	waiting, freePlaces, err := zoneQueue(tx, settings)
