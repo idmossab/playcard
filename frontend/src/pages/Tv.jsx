@@ -65,12 +65,24 @@ function KidList({ kids }) {
     )
   }
   return (
-    <main className="kid-list">
+    <main className={'kid-list ' + tileSize(kids.length)}>
       {kids.map((kid) => (
         <KidTile key={kid.card_number + '-' + kid.name} kid={kid} />
       ))}
     </main>
   )
+}
+
+// tileSize picks the size of the tiles from the number of children,
+// so that up to 40 children fit on one screen (see .tiles-... in style.css).
+function tileSize(count) {
+  if (count <= 12) {
+    return 'tiles-large' // 4 x 3
+  }
+  if (count <= 24) {
+    return 'tiles-medium' // 6 x 4
+  }
+  return 'tiles-small' // 8 x 5
 }
 
 // KidTile is one child. Its color comes from the API: green, orange, red, red_blink or out.

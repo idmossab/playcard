@@ -23,7 +23,7 @@ h1 {
   flex-direction: column;
   background: #111;
   color: #fff;
-  overflow: hidden; /* shortcut: with ~25+ kids the last tiles are cut off; make tiles smaller then */
+  overflow: hidden;
 }
 
 .tv-top {
@@ -38,15 +38,15 @@ h1 {
 .tv-body {
   flex: 1;
   display: flex;
-  min-height: 0; /* lets the children scroll/cut inside instead of growing the page */
+  min-height: 0; /* the body takes what is left under the top bar, never more */
 }
 
-/* The children: as many tiles per row as fit. */
+/* The children: a grid that fills the whole main area.
+   The number of columns and rows depends on the size class (see tileSize in Tv.jsx),
+   so all the tiles always fit: no scroll, no tile cut off. */
 .kid-list {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  align-content: start;
   gap: 1.5rem;
   padding: 1.5rem;
 }
@@ -60,32 +60,77 @@ h1 {
 }
 
 .kid-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0; /* lets a tile be smaller than its text, so the grid never grows */
+  min-height: 0;
   border-radius: 1.5rem;
-  padding: 1rem 1.5rem;
   text-align: center;
   color: #fff;
 }
 
 .kid-number {
-  font-size: 7rem;
   font-weight: bold;
   line-height: 1;
 }
 
 .kid-name {
-  font-size: 3rem;
   font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis; /* a very long name ends with "…" */
 }
 
 .kid-time {
-  font-size: 3.5rem;
   font-weight: bold;
 }
 
 .kid-ends {
-  font-size: 2rem;
   opacity: 0.85;
 }
+
+/* "Sorti / خرج" on one line inside a tile, to save height. */
+.kid-time .bilingual {
+  flex-direction: row;
+  justify-content: center;
+  gap: 0.4em;
+}
+
+/* Up to 12 children: 4 columns x 3 rows. */
+.tiles-large {
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+}
+.tiles-large .kid-number { font-size: 6rem; }
+.tiles-large .kid-name { font-size: 3rem; }
+.tiles-large .kid-time { font-size: 3rem; }
+.tiles-large .kid-ends { font-size: 2rem; }
+
+/* 13 to 24 children: 6 columns x 4 rows. */
+.tiles-medium {
+  grid-template-columns: repeat(6, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 1rem;
+  padding: 1rem;
+}
+.tiles-medium .kid-number { font-size: 4.5rem; }
+.tiles-medium .kid-name { font-size: 2.2rem; }
+.tiles-medium .kid-time { font-size: 2rem; }
+.tiles-medium .kid-ends { font-size: 1.5rem; }
+
+/* 25 to 40 children: 8 columns x 5 rows. Number and name stay big, the times get smaller. */
+.tiles-small {
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+.tiles-small .kid-tile { border-radius: 1rem; }
+.tiles-small .kid-number { font-size: 4rem; }
+.tiles-small .kid-name { font-size: 2rem; }
+.tiles-small .kid-time { font-size: 1.5rem; }
+.tiles-small .kid-ends { font-size: 1.2rem; }
 
 /* Tile colors: the class name is the "color" sent by the API. */
 .kid-tile.green {
