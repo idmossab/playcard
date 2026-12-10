@@ -819,3 +819,31 @@ h1 {
   font: inherit;
   font-size: 2rem;
 }
+
+/* Zone tablet: result screens and the big action button. */
+.zone-welcome {
+  background: #2e7d32;
+  color: #fff;
+}
+
+.zone-queued {
+  background: #ffe082;
+  color: #3e2a00;
+  padding: 0 3rem;
+}
+
+.zone-enter-now {
+  padding: 1.5rem 5rem;
+  border: none;
+  border-radius: 1.5rem;
+  background: #2e7d32;
+  color: #fff;
+  font: inherit;
+  font-size: 3.5rem;
+  font-weight: bold;
+}
+
+.zone-enter-now:disabled,
+.zone-cancel:disabled {
+  background: #bdbdbd;
+}
