@@ -33,7 +33,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ⏳ |
 | 6 | POST | `/api/cards` | Cashier | ✅ defined |
 | 7 | POST | `/api/cards/lookup` | Cashier | ✅ defined |
-| 8 | POST | `/api/topups` | Cashier | ⏳ |
+| 8 | POST | `/api/topups` | Cashier | ✅ defined |
 | 9 | POST | `/api/extensions` | Cashier | ⏳ |
 | 10 | POST | `/api/cards/replace` | Cashier | ✅ defined |
 | 11 | GET | `/api/tv` | TV | ⏳ |
@@ -102,9 +102,13 @@ Lookup (7) can be used at any time.
 
 ### 6. POST `/api/cards` — sell a new card
 
-**Who:** Cashier
+**Who:** Cashier (device of kind `cashier`)
 
 **Request**
+```
+POST /api/cards
+X-Device-Key: <cashier api_key>
+```
 ```json
 {
   "card_uid": "04:A1:B2:C3",
@@ -116,42 +120,141 @@ Lookup (7) can be used at any time.
   "request_id": "c-000501"
 }
 ```
+`parent_phone` is optional.
+
+**Cleaning (before any check)**
+- `parent_name` and each child name: spaces at the start and end are removed (`"  Ali  "` → `"Ali"`).
+- `parent_phone`: every space is removed (`"06 12 34 56 78"` → `"0612345678"`).
 
 **Backend steps**
-1. `card_uid` already exists → `409`
-2. `type` 1 with 2 children, or `type` 2 with 1 child → `400`
-3. Create the row in `cards` and 1 or 2 rows in `children`
-4. Add a transaction: type `card_sale`, 0 points, `money_mad` = card price (20)
+1. Check `api_key` → unknown: `401`
+2. Device is not a cashier → `403 not_a_cashier`
+3. `card_uid`, `parent_name` or `request_id` empty → `400 bad_request`
+4. `type` is not 1 or 2 → `400 bad_type`
+5. Number of children ≠ `type` (type 1 = 1 child, type 2 = 2 children) → `400 children_do_not_match_type`
+6. A child name is empty → `400 empty_child_name`
+7. `card_uid` already exists → `409 card_already_exists`
+8. `request_id` already used → `409 request_id_already_used`
+9. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
+10. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), made by the cashier device
+11. Return `200`
+
+Steps 7 to 10 run in one SQL transaction.
 
 **Responses**
 ```json
-200  { "ok": true, "card_id": 37, "balance": 0 }
+200  { "ok": true, "card_id": 4, "number": 37, "balance": 0 }
+400  { "ok": false, "error": "bad_request" }
+400  { "ok": false, "error": "bad_type" }
 400  { "ok": false, "error": "children_do_not_match_type" }
+400  { "ok": false, "error": "empty_child_name" }
+403  { "ok": false, "error": "not_a_cashier" }
 409  { "ok": false, "error": "card_already_exists" }
+409  { "ok": false, "error": "request_id_already_used" }
 ```
 
 ### 7. POST `/api/cards/lookup` — find a card
 
-**Who:** Cashier
+**Who:** Cashier (device of kind `cashier`)
 
 **Request** (one of the two)
+```
+POST /api/cards/lookup
+X-Device-Key: <cashier api_key>
+```
 ```json
 { "card_uid": "04:A1:B2:C3" }
 { "phone": "0612345678" }
 ```
-Search by phone is used when the card is lost.
+Search by phone is used when the card is lost. Spaces in `phone` are removed before searching.
+This endpoint only reads: no `request_id`, nothing is written.
 
-**Response**
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a cashier → `403 not_a_cashier`
+3. `card_uid` and `phone` both empty → `400 bad_request`
+4. Search by `card_uid` if given, otherwise by `parent_phone`. Blocked cards are included.
+   A phone can match several cards.
+5. Nothing found → `404 unknown_card`
+6. Return `200` with every card found
+
+**Responses**
 ```json
 200 {
-  "number": 37, "type": 2, "status": "active",
-  "parent_name": "Ahmed", "parent_phone": "0612345678",
-  "children": ["Adam", "Sara"],
-  "balance": 40,
-  "first_topup_done": true,
-  "last_transactions": [ "... last 10 transactions ..." ]
+  "ok": true,
+  "cards": [
+    {
+      "number": 37,
+      "uid": "04:A1:B2:C3",
+      "type": 2,
+      "status": "active",
+      "parent_name": "Ahmed",
+      "parent_phone": "0612345678",
+      "children": ["Adam", "Sara"],
+      "balance": 40,
+      "first_topup_done": true,
+      "last_transactions": [
+        { "points": -10, "money_mad": 0, "type": "machine", "device_name": "machine-1", "created_at": "2026-12-10 18:37:50" }
+      ]
+    }
+  ]
 }
+400 { "ok": false, "error": "bad_request" }
+403 { "ok": false, "error": "not_a_cashier" }
 404 { "ok": false, "error": "unknown_card" }
+```
+- `parent_phone` is `null` when no phone was given.
+- `balance` = sum of all the card's ledger points.
+- `first_topup_done` = the card has at least one `topup` row.
+- `last_transactions` = the last 10 ledger rows, newest first. `device_name` is `""` when a staff user (not a device) made the row.
+
+### 8. POST `/api/topups` — top up a card
+
+**Who:** Cashier (device of kind `cashier`)
+
+**Request**
+```
+POST /api/topups
+X-Device-Key: <cashier api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3", "amount_mad": 100, "request_id": "t-000301" }
+```
+1 MAD paid = 1 point.
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a cashier → `403 not_a_cashier`
+3. `card_uid` or `request_id` empty → `400 bad_request`
+4. `amount_mad` < `min_topup` from settings (10) → `400 amount_too_small`
+5. `request_id` already used → return the current balance (`bonus` 0), add nothing
+6. Card not found → `404 unknown_card`
+7. Card blocked → `403 card_blocked`
+8. Check if this is the card's **first** top-up (no `topup` row yet)
+9. Add a transaction: type `topup`, `points` = `amount_mad`, `money_mad` = `amount_mad`
+10. First top-up only: add the bonus (see below) as a second transaction:
+    type `bonus`, `points` = bonus, `money_mad` = 0, `request_id` = request_id + `"-bonus"`
+11. Return `200` with the new balance
+
+Steps 4 to 10 run in one SQL transaction.
+
+**First top-up bonus** (settings `bonus_min_1`, `bonus_pct_1`, `bonus_min_2`, `bonus_pct_2`)
+- amount ≥ `bonus_min_2` (100) → `bonus_pct_2` (10 %)
+- else amount ≥ `bonus_min_1` (50) → `bonus_pct_1` (5 %)
+- else no bonus
+- bonus = amount × pct / 100, fraction dropped
+
+Examples: first top-up 100 → bonus 10, balance 110. First top-up 70 → 3.5 → bonus 3, balance 73.
+Second top-up 100 → bonus 0.
+
+**Responses**
+```json
+200  { "ok": true, "balance": 110, "bonus": 10 }
+400  { "ok": false, "error": "bad_request" }
+400  { "ok": false, "error": "amount_too_small" }
+403  { "ok": false, "error": "not_a_cashier" }
+403  { "ok": false, "error": "card_blocked" }
+404  { "ok": false, "error": "unknown_card" }
 ```
 
 ### 18. PUT `/api/cards` — edit card info

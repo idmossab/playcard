@@ -32,6 +32,7 @@ type NewCard struct {
 // SellCard checks the rules, then creates the card, its children and the
 // card_sale ledger row in one transaction. It returns the new card id.
 func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c NewCard) (int64, error) {
+	c = cleanNewCard(c)
 	if err := checkNewCard(kind, c); err != nil {
 		return 0, err
 	}
@@ -84,11 +85,33 @@ func checkNewCard(kind string, c NewCard) error {
 		return ErrChildrenDoNotMatchType
 	}
 	for _, name := range c.Children {
-		if strings.TrimSpace(name) == "" {
+		if name == "" {
 			return ErrEmptyChildName
 		}
 	}
 	return nil
+}
+
+// cleanNewCard trims the names and removes the spaces from the phone.
+func cleanNewCard(c NewCard) NewCard {
+	c.ParentName = cleanName(c.ParentName)
+	c.ParentPhone = cleanPhone(c.ParentPhone)
+	children := []string{}
+	for _, name := range c.Children {
+		children = append(children, cleanName(name))
+	}
+	c.Children = children
+	return c
+}
+
+// cleanName removes spaces at the start and end: "  Ali  " -> "Ali".
+func cleanName(s string) string {
+	return strings.TrimSpace(s)
+}
+
+// cleanPhone removes every space: "06 11 11 11 11" -> "0611111111".
+func cleanPhone(s string) string {
+	return strings.ReplaceAll(s, " ", "")
 }
 
 // saveNewCard inserts the card, its children and the sale row. It runs inside tx.

@@ -9,6 +9,7 @@ import (
 // LookupCards finds cards by uid (if given) or else by parent phone,
 // and fills in each card's children and last 10 transactions. It only reads.
 func LookupCards(conn *sql.DB, kind, cardUID, phone string) ([]store.Card, error) {
+	phone = cleanPhone(phone)
 	if kind != "cashier" {
 		return nil, ErrNotCashier
 	}
