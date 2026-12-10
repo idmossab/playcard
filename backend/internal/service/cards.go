@@ -30,51 +30,51 @@ type NewCard struct {
 }
 
 // SellCard checks the rules, then creates the card, its children and the
-// card_sale ledger row in one transaction. It returns the new card id.
-func SellCard(ctx context.Context, conn *sql.DB, userID int64, c NewCard) (int64, error) {
+// card_sale ledger row in one transaction. It returns the new card id and the card price (MAD).
+func SellCard(ctx context.Context, conn *sql.DB, userID int64, c NewCard) (cardID, price int64, err error) {
 	c = cleanNewCard(c)
 	if err := checkNewCard(c); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer tx.Rollback()
 
 	_, _, exists, err := store.CardByUID(tx, c.UID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if exists {
-		return 0, ErrCardAlreadyExists
+		return 0, 0, ErrCardAlreadyExists
 	}
 
 	_, numberUsed, err := store.CardByNumber(tx, c.Number)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if numberUsed {
-		return 0, ErrNumberAlreadyUsed
+		return 0, 0, ErrNumberAlreadyUsed
 	}
 
 	_, used, err := store.CardByRequestID(tx, c.RequestID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if used {
-		return 0, ErrRequestIDAlreadyUsed
+		return 0, 0, ErrRequestIDAlreadyUsed
 	}
 
-	cardID, err := saveNewCard(tx, userID, c)
+	cardID, price, err = saveNewCard(tx, userID, c)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return cardID, nil
+	return cardID, price, nil
 }
 
 // checkNewCard applies the rules that need no database.
@@ -120,23 +120,24 @@ func cleanPhone(s string) string {
 }
 
 // saveNewCard inserts the card, its children and the sale row. It runs inside tx.
-func saveNewCard(tx *sql.Tx, userID int64, c NewCard) (int64, error) {
+// It returns the new card id and the card price.
+func saveNewCard(tx *sql.Tx, userID int64, c NewCard) (int64, int64, error) {
 	cardID, err := store.InsertCard(tx, c.UID, c.Number, c.Type, c.ParentName, c.ParentPhone)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, name := range c.Children {
 		if err := store.InsertChild(tx, cardID, name); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 	}
 	price, err := store.SettingInt(tx, "card_price")
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	// The card costs money, but gives 0 points.
 	if err := store.InsertLedgerByUser(tx, cardID, 0, price, "card_sale", userID, c.RequestID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return cardID, nil
+	return cardID, price, nil
 }

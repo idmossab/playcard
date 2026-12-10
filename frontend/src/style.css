@@ -313,3 +313,80 @@ h1 {
   background: #fff;
   border-radius: 0 0.5rem 0.5rem 0.5rem;
 }
+
+/* ---------- Cashier: Sell tab ---------- */
+
+/* Two columns, so the whole form fits on a 1366x768 screen:
+   UID | Number, Type, Parent | Phone, Child 1 | Child 2, then the button and the message. */
+.sell-form {
+  max-width: 820px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.9rem 1.5rem;
+}
+
+.sell-form h2,
+.sell-form .type-choice,
+.sell-form button,
+.sell-form .message {
+  grid-column: 1 / -1; /* these take the whole width */
+}
+
+.sell-form h2 {
+  margin: 0;
+}
+
+.sell-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sell-form input:not([type='radio']) {
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid #bbb;
+  border-radius: 0.4rem;
+}
+
+.type-choice {
+  display: flex;
+  gap: 2rem;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.type-choice legend {
+  margin-bottom: 0.3rem;
+}
+
+.type-choice label {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sell-form button {
+  justify-self: start;
+  padding: 0.7rem 2.5rem;
+}
+
+/* Result of the last action: green box when it worked, red box when not. */
+.message {
+  padding: 0.8rem 1rem;
+  border-radius: 0.5rem;
+  font-weight: bold;
+}
+
+.message.success {
+  background: #e8f5e9;
+  color: #1b5e20;
+  border: 1px solid #81c784;
+}
+
+.message.error-box {
+  background: #ffebee;
+  color: #b71c1c;
+  border: 1px solid #e57373;
+}

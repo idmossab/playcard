@@ -1,6 +1,6 @@
 // Small helpers to call the Go backend. Each one returns { status, data }:
-// status is the HTTP code (200, 400, 401...), or 0 when the server could not be reached;
-// data is the JSON answer, or null.
+// status is the HTTP code (200, 400, 401...), or 0 when the backend did not answer;
+// data is the JSON answer (null when status is 0).
 
 // apiGet calls the backend with GET, e.g. apiGet('/api/tv', { 'X-Device-Key': key }).
 export async function apiGet(path, headers = {}) {
@@ -25,11 +25,20 @@ async function callBackend(path, options) {
     return { status: 0, data: null } // no network, or the server is off
   }
 
-  let data = null
   try {
-    data = await response.json()
+    const data = await response.json()
+    return { status: response.status, data }
   } catch {
-    data = null // the answer was not JSON
+    // Our backend always answers JSON. A text answer comes from something in between,
+    // e.g. the Vite dev proxy ("502 Bad Gateway") when the Go server is off.
+    return { status: 0, data: null }
   }
-  return { status: response.status, data }
+}
+
+// newRequestId makes a random id (32 hex characters) for one sale or top-up.
+// The backend refuses a request_id it has already seen, so a retry is never counted twice.
+// (Not crypto.randomUUID: it only exists on https or localhost, and the hall PC uses http://<server-ip>.)
+export function newRequestId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }

@@ -40,10 +40,10 @@ func SellCard(conn *sql.DB) http.HandlerFunc {
 			Children:    body.Children,
 			RequestID:   body.RequestID,
 		}
-		cardID, err := service.SellCard(r.Context(), conn, user.ID, card)
+		cardID, price, err := service.SellCard(r.Context(), conn, user.ID, card)
 		switch {
 		case err == nil:
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "card_id": cardID, "number": body.Number, "balance": 0})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "card_id": cardID, "number": body.Number, "balance": 0, "card_price": price})
 		case errors.Is(err, service.ErrBadRequest), errors.Is(err, service.ErrBadType), errors.Is(err, service.ErrChildrenDoNotMatchType), errors.Is(err, service.ErrEmptyChildName):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrCardAlreadyExists), errors.Is(err, service.ErrRequestIDAlreadyUsed),

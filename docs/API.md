@@ -487,13 +487,13 @@ Authorization: Bearer <token>
 9. `request_id` already used → `409 request_id_already_used`
 10. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
 11. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), with `user_id` = the logged-in staff member
-12. Return `200`
+12. Return `200` with `card_price` (MAD, from settings): the money the cashier collects
 
 Steps 7 to 11 run in one SQL transaction. `number` is UNIQUE in the `cards` table.
 
 **Responses**
 ```json
-200  { "ok": true, "card_id": 4, "number": 37, "balance": 0 }
+200  { "ok": true, "card_id": 4, "number": 37, "balance": 0, "card_price": 20 }
 400  { "ok": false, "error": "bad_request" }
 400  { "ok": false, "error": "bad_type" }
 400  { "ok": false, "error": "children_do_not_match_type" }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiPost } from '../api.js'
 import { apiWithToken, clearSession, loadSession, onLoggedOut, saveSession } from '../auth.js'
+import SellTab from './cashier/SellTab.jsx'
 
 // The 4 tabs of the cashier screen. The forms come in later steps.
 const TABS = [
@@ -140,8 +141,11 @@ function Tabs({ current, onChoose }) {
   )
 }
 
-// TabContent shows the open tab. For now only its title: the forms come later.
+// TabContent shows the open tab. Tabs without a form yet show only their title.
 function TabContent({ tab }) {
+  if (tab === 'sell') {
+    return <SellTab />
+  }
   const current = TABS.find((t) => t.id === tab)
   return <h2>{current.label}</h2>
 }
