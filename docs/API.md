@@ -30,7 +30,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 2 | POST | `/api/zone/card` | Zone tablet | ✅ defined |
 | 3 | POST | `/api/zone/enter` | Zone tablet | ✅ defined |
 | 4 | POST | `/api/zone/exit` | Zone tablet | ✅ defined |
-| 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ⏳ |
+| 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ✅ defined |
 | 6 | POST | `/api/cards` | Cashier | ✅ defined |
 | 7 | POST | `/api/cards/lookup` | Cashier | ✅ defined |
 | 8 | POST | `/api/topups` | Cashier | ✅ defined |
@@ -288,6 +288,58 @@ X-Device-Key: <zone-door api_key>
 
 Steps 5 to 10 run in one SQL transaction.
 When children leave, the waiting list does not move by itself: the next card's parent taps again (endpoint 3).
+
+---
+
+## 5. POST `/api/cinema/tap`
+
+**Who:** ESP32 at the cinema door (device of kind `cinema_door`)
+**What:** a card is tapped; everyone on the card enters the cinema and the points are taken.
+No capacity check for now (a staff member watches the room).
+
+**Request**
+```
+POST /api/cinema/tap
+X-Device-Key: <cinema-door api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3", "request_id": "cin-000101" }
+```
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a cinema door → `403 not_a_cinema_door`
+3. `card_uid` or `request_id` empty → `400 bad_request`
+4. `request_id` already used → `200` with the current balance, charge nothing
+5. Card not found → `404 unknown_card`
+6. Card blocked → `403 card_blocked`
+7. Hall closed now (same opening hours as the zone) → `409 hall_closed`
+8. now + `cinema_minutes` (15) is after today's closing time → `409 after_closing`
+   (ending exactly at closing time is allowed: closing 20:00 → last entry 19:45)
+9. Price = `cinema_price` (15) × persons, where persons = card type
+   (type 1 = 1 person = 15, type 2 = 2 persons = 30). One tap lets everyone on the card in.
+10. Balance < price → `402 not_enough_points`
+11. Add a transaction: `-price`, type `cinema`, made by the cinema door
+12. Return `200`
+
+Steps 4 to 11 run in one SQL transaction.
+
+**Responses**
+```json
+200 { "ok": true, "persons": 2, "price": 30, "balance": 70 }
+400 { "ok": false, "error": "bad_request" }
+402 { "ok": false, "error": "not_enough_points", "balance": 5 }
+403 { "ok": false, "error": "not_a_cinema_door" }
+403 { "ok": false, "error": "card_blocked" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "hall_closed" }
+409 { "ok": false, "error": "after_closing" }
+```
+With a repeated `request_id`, `persons` and `price` are computed again from the card type and today's `cinema_price`.
+
+**ESP32 after the answer**
+- `200` → show OK and open the door
+- anything else → show the error, the door stays closed
 
 **Responses**
 ```json

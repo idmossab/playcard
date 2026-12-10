@@ -141,12 +141,9 @@ func findZoneCard(conn *sql.DB, cardUID string) (store.Card, error) {
 // It uses no database, so it is easy to test.
 func zonePackages(now time.Time, settings map[string]string, cardType, balance int64) ([]ZonePackage, error) {
 	now = now.In(casablanca)
-	opening, closing, err := todayHours(now, settings)
+	closing, err := closingTimeIfOpen(now, settings)
 	if err != nil {
 		return nil, err
-	}
-	if now.Before(opening) || !now.Before(closing) {
-		return nil, ErrHallClosed
 	}
 
 	packages := []ZonePackage{}
@@ -170,6 +167,20 @@ func zonePackages(now time.Time, settings map[string]string, cardType, balance i
 func zonePrice(settings map[string]string, cardType int64, hours int) (int64, error) {
 	key := "zone_" + strconv.FormatInt(cardType, 10) + "p_" + strconv.Itoa(hours) + "h"
 	return strconv.ParseInt(settings[key], 10, 64)
+}
+
+// closingTimeIfOpen returns today's closing time, or ErrHallClosed if the hall is
+// closed now (before opening, or from closing time on). Used by the zone and the cinema.
+func closingTimeIfOpen(now time.Time, settings map[string]string) (time.Time, error) {
+	now = now.In(casablanca)
+	opening, closing, err := todayHours(now, settings)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if now.Before(opening) || !now.Before(closing) {
+		return time.Time{}, ErrHallClosed
+	}
+	return closing, nil
 }
 
 // todayHours returns today's opening and closing times, from "hours_mon" ... "hours_sun".
