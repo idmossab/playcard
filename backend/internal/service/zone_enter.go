@@ -253,6 +253,21 @@ func packageHours(pkg string) int {
 	return 0
 }
 
+// LocalDateTime shows a time as "10/12/2026 21:36" in Casablanca time.
+// Pages show the server's times as they are: a browser may have older time zone data.
+func LocalDateTime(t time.Time) string {
+	return t.In(casablanca).Format("02/01/2006 15:04")
+}
+
+// localDateTime turns a UTC "YYYY-MM-DD HH:MM:SS" into "10/12/2026 21:36" Casablanca time ("" if bad).
+func localDateTime(utc string) string {
+	t, err := time.ParseInLocation(sqliteTimeFormat, utc, time.UTC)
+	if err != nil {
+		return ""
+	}
+	return LocalDateTime(t)
+}
+
 // localClock turns a UTC "YYYY-MM-DD HH:MM:SS" into "HH:MM" Casablanca time ("" stays "").
 func localClock(utc string) string {
 	t, err := time.ParseInLocation(sqliteTimeFormat, utc, time.UTC)

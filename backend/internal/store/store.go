@@ -80,3 +80,13 @@ func SettingInt(tx *sql.Tx, key string) (int64, error) {
 	err := tx.QueryRow(`SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?`, key).Scan(&v)
 	return v, err
 }
+
+// PointsByRequestID returns the points of the ledger row with this request_id, or 0 if there is none.
+func PointsByRequestID(tx *sql.Tx, requestID string) (int64, error) {
+	var points int64
+	err := tx.QueryRow(`SELECT points FROM ledger WHERE request_id = ?`, requestID).Scan(&points)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return points, err
+}

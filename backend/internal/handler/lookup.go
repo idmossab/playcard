@@ -54,6 +54,7 @@ func cardJSON(c store.Card) map[string]any {
 			"device_name": t.DeviceName,
 			"staff_name":  t.StaffName,
 			"created_at":  t.CreatedAt,
+			"time":        t.LocalTime,
 		})
 	}
 	return map[string]any{

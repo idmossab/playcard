@@ -48,6 +48,9 @@ func addCardDetails(conn *sql.DB, card *store.Card) error {
 	if err != nil {
 		return err
 	}
+	for i := range transactions {
+		transactions[i].LocalTime = localDateTime(transactions[i].CreatedAt)
+	}
 	card.Children = children
 	card.LastTransactions = transactions
 	return nil

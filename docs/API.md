@@ -549,8 +549,8 @@ This endpoint only reads: no `request_id`, nothing is written.
       "balance": 40,
       "first_topup_done": true,
       "last_transactions": [
-        { "points": 20, "money_mad": 20, "type": "topup", "device_name": "", "staff_name": "admin", "created_at": "2026-12-10 18:40:02" },
-        { "points": -10, "money_mad": 0, "type": "machine", "device_name": "machine-1", "staff_name": "", "created_at": "2026-12-10 18:37:50" }
+        { "points": 20, "money_mad": 20, "type": "topup", "device_name": "", "staff_name": "admin", "created_at": "2026-12-10 18:40:02", "time": "10/12/2026 18:40" },
+        { "points": -10, "money_mad": 0, "type": "machine", "device_name": "machine-1", "staff_name": "", "created_at": "2026-12-10 18:37:50", "time": "10/12/2026 18:37" }
       ]
     }
   ]
@@ -563,6 +563,8 @@ This endpoint only reads: no `request_id`, nothing is written.
 - `parent_phone` is `null` when no phone was given.
 - `balance` = sum of all the card's ledger points.
 - `first_topup_done` = the card has at least one `topup` row.
+- `created_at` is UTC; `time` is the same moment as `DD/MM/YYYY HH:MM` in Casablanca time. Pages show `time` as it is
+  (a browser can have older time zone data than the server).
 - `last_transactions` = the last 10 ledger rows, newest first. Each row says who made it: `device_name` (e.g. `machine-1`, `zone-door`) **or** `staff_name`
   (the staff username, e.g. `admin`, for card sale, top-up, bonus, extension, transfer). The other one is `""`.
 
@@ -585,7 +587,8 @@ Authorization: Bearer <token>
 2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `card_uid` or `request_id` empty → `400 bad_request`
 4. `amount_mad` < `min_topup` from settings (10) → `400 amount_too_small`
-5. `request_id` already used → return the current balance (`bonus` 0), add nothing
+5. `request_id` already used (a retry) → return the current balance and the **original** `bonus`
+   (the points of the row `request_id` + `"-bonus"`, 0 if none), add nothing
 6. Card not found → `404 unknown_card`
 7. Card blocked → `403 card_blocked`
 8. Check if this is the card's **first** top-up (no `topup` row yet)
@@ -607,7 +610,7 @@ Second top-up 100 → bonus 0.
 
 **Responses**
 ```json
-200  { "ok": true, "balance": 110, "bonus": 10 }
+200  { "ok": true, "balance": 110, "bonus": 10, "time": "10/12/2026 18:40" }
 400  { "ok": false, "error": "bad_request" }
 400  { "ok": false, "error": "amount_too_small" }
 401  { "ok": false, "error": "unauthorized" }
@@ -715,13 +718,13 @@ Uses the old card's **number**, because the old card is not in the customer's ha
     - old card: `-balance`, type `transfer`, `request_id`
     - new card: `+balance`, type `transfer`, `request_id` + `"-in"`
 12. Card sale on the new card: 0 points, `money_mad` = `card_price` (20), type `card_sale`, `request_id` + `"-sale"`
-13. Return `200`
+13. Return `200` with `card_price`: the money the cashier collects for the new card
 
 All ledger rows carry `user_id` = the logged-in staff member (`device_id` is empty). Steps 4 to 12 run in one SQL transaction.
 
 **Responses**
 ```json
-200 { "ok": true, "old_number": 37, "new_number": 52, "balance": 40 }
+200 { "ok": true, "old_number": 37, "new_number": 52, "balance": 40, "card_price": 20 }
 400 { "ok": false, "error": "bad_request" }
 401 { "ok": false, "error": "unauthorized" }
 403 { "ok": false, "error": "forbidden" }

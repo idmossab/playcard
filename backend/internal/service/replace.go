@@ -19,30 +19,30 @@ type Replacement struct {
 }
 
 // ReplaceCard blocks the old card, creates the new one with the same parent and children,
-// and moves the points. It returns the new card's balance.
-func ReplaceCard(ctx context.Context, conn *sql.DB, userID int64, r Replacement) (int64, error) {
+// and moves the points. It returns the new card's balance and the new card's price (MAD).
+func ReplaceCard(ctx context.Context, conn *sql.DB, userID int64, r Replacement) (balance, price int64, err error) {
 	if r.NewCardUID == "" || r.RequestID == "" || r.OldNumber <= 0 || r.NewNumber <= 0 {
-		return 0, ErrBadRequest
+		return 0, 0, ErrBadRequest
 	}
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer tx.Rollback()
 
 	oldCard, err := checkReplacement(tx, r)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	balance, err := saveReplacement(tx, userID, oldCard, r)
+	balance, price, err = saveReplacement(tx, userID, oldCard, r)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return balance, nil
+	return balance, price, nil
 }
 
 // checkReplacement applies rules 3 to 7 and returns the old card.
@@ -90,32 +90,32 @@ func checkReplacement(tx *sql.Tx, r Replacement) (store.Card, error) {
 	return oldCard, nil
 }
 
-// saveReplacement applies rules 8 to 11 and returns the new card's balance.
-func saveReplacement(tx *sql.Tx, userID int64, oldCard store.Card, r Replacement) (int64, error) {
+// saveReplacement applies rules 8 to 11 and returns the new card's balance and price.
+func saveReplacement(tx *sql.Tx, userID int64, oldCard store.Card, r Replacement) (int64, int64, error) {
 	balance, err := store.Balance(tx, oldCard.ID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := store.SetCardStatus(tx, oldCard.ID, "blocked"); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	newCardID, err := copyCard(tx, oldCard, r.NewCardUID, r.NewNumber)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := movePoints(tx, userID, oldCard.ID, newCardID, balance, r.RequestID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 
 	price, err := store.SettingInt(tx, "card_price")
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	// The new card costs money, but gives 0 points.
 	if err := store.InsertLedgerByUser(tx, newCardID, 0, price, "card_sale", userID, r.RequestID+"-sale"); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return balance, nil
+	return balance, price, nil
 }
 
 // copyCard creates the new card with the old card's type, parent and children.

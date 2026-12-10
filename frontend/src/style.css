@@ -608,3 +608,62 @@ h1 {
     padding: 0;
   }
 }
+
+/* ---------- Cashier: Session tab and Replace lost card ---------- */
+
+.session-tab {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.session-box,
+.replace-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem 1.2rem;
+  border: 1px solid #ddd;
+  border-radius: 0.8rem;
+}
+
+.session-box h2,
+.replace-form h3 {
+  margin: 0;
+}
+
+.session-box label,
+.replace-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.session-box input,
+.replace-form input {
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid #bbb;
+  border-radius: 0.4rem;
+}
+
+.session-box > button,
+.replace-form > button {
+  align-self: flex-start;
+}
+
+.card-buttons {
+  display: flex;
+  gap: 0.8rem;
+}
+
+/* A less important button (grey). */
+.cashier button.secondary {
+  background: #757575;
+}
+
+.replace-form {
+  background: #fafafa;
+  max-width: 480px;
+}

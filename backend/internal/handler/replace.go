@@ -34,11 +34,11 @@ func ReplaceCard(conn *sql.DB) http.HandlerFunc {
 			NewNumber:  body.NewNumber,
 			RequestID:  body.RequestID,
 		}
-		balance, err := service.ReplaceCard(r.Context(), conn, user.ID, replacement)
+		balance, price, err := service.ReplaceCard(r.Context(), conn, user.ID, replacement)
 		switch {
 		case err == nil:
 			writeJSON(w, http.StatusOK, map[string]any{
-				"ok": true, "old_number": body.OldNumber, "new_number": body.NewNumber, "balance": balance,
+				"ok": true, "old_number": body.OldNumber, "new_number": body.NewNumber, "balance": balance, "card_price": price,
 			})
 		case errors.Is(err, service.ErrBadRequest):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})

@@ -3,6 +3,7 @@ import { apiPost } from '../api.js'
 import { apiWithToken, clearSession, loadSession, onLoggedOut, saveSession } from '../auth.js'
 import SearchTab from './cashier/SearchTab.jsx'
 import SellTab from './cashier/SellTab.jsx'
+import SessionTab from './cashier/SessionTab.jsx'
 import TopUpTab from './cashier/TopUpTab.jsx'
 
 // The 4 tabs of the cashier screen. The forms come in later steps.
@@ -166,6 +167,9 @@ function TabContent({ tab, topUpUid, onTopUp }) {
   }
   if (tab === 'lookup') {
     return <SearchTab onTopUp={onTopUp} />
+  }
+  if (tab === 'session') {
+    return <SessionTab />
   }
   const current = TABS.find((t) => t.id === tab)
   return <h2>{current.label}</h2>

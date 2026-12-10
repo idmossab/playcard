@@ -31,14 +31,14 @@ func TopUp(ctx context.Context, conn *sql.DB, userID int64, cardUID string, amou
 		return 0, 0, ErrAmountTooSmall
 	}
 
-	// Same request_id seen before: answer with the balance, add nothing.
+	// Same request_id seen before (a retry): answer with the balance and the
+	// bonus given the first time, add nothing.
 	prevCard, seen, err := store.CardByRequestID(tx, requestID)
 	if err != nil {
 		return 0, 0, err
 	}
 	if seen {
-		balance, err := store.Balance(tx, prevCard)
-		return balance, 0, err
+		return balanceAndFirstBonus(tx, prevCard, requestID)
 	}
 
 	cardID, err := findActiveCard(tx, cardUID)
@@ -58,6 +58,17 @@ func TopUp(ctx context.Context, conn *sql.DB, userID int64, cardUID string, amou
 		return 0, 0, err
 	}
 	return balance, bonus, nil
+}
+
+// balanceAndFirstBonus is the answer to a retried top-up: the card's balance now,
+// and the bonus of the first try (its row has request_id + "-bonus"; 0 if none).
+func balanceAndFirstBonus(tx *sql.Tx, cardID int64, requestID string) (balance, bonus int64, err error) {
+	balance, err = store.Balance(tx, cardID)
+	if err != nil {
+		return 0, 0, err
+	}
+	bonus, err = store.PointsByRequestID(tx, requestID+"-bonus")
+	return balance, bonus, err
 }
 
 // findActiveCard returns the card id, or ErrUnknownCard / ErrCardBlocked.

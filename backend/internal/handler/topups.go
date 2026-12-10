@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"panda-land/internal/middleware"
 	"panda-land/internal/service"
@@ -30,7 +31,7 @@ func TopUp(conn *sql.DB) http.HandlerFunc {
 		balance, bonus, err := service.TopUp(r.Context(), conn, user.ID, body.CardUID, body.AmountMAD, body.RequestID)
 		switch {
 		case err == nil:
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "balance": balance, "bonus": bonus})
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "balance": balance, "bonus": bonus, "time": service.LocalDateTime(time.Now())})
 		case errors.Is(err, service.ErrCardBlocked):
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest), errors.Is(err, service.ErrAmountTooSmall):

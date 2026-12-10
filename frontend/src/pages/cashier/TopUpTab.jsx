@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { newRequestId } from '../../api.js'
 import { apiWithToken } from '../../auth.js'
-import { MessageBox, errorMessage, formatDateTime, onEnter } from './common.jsx'
+import { MessageBox, errorMessage, findCardByUid, onEnter } from './common.jsx'
 
 // The quick amount buttons, in MAD.
 const QUICK_AMOUNTS = [10, 20, 50, 100, 200]
@@ -14,7 +14,6 @@ const ERROR_MESSAGES = {
   amount_too_small: 'Minimum top-up is 10 MAD.',
   card_blocked: 'This card is blocked.',
   unknown_card: 'Unknown card.',
-  bad_request: 'Please scan a card.',
 }
 
 // TopUpTab adds points to a card. initialUid comes from the Search tab's "Top up" button ('' if none).
@@ -40,14 +39,11 @@ export default function TopUpTab({ initialUid }) {
   async function findCard(uidText) {
     setMessage(null)
     setCard(null)
-    const { status, data } = await apiWithToken('POST', '/api/cards/lookup', { card_uid: uidText.trim() })
-    if (status === 200) {
-      setCard(data.cards[0])
+    const found = await findCardByUid(uidText)
+    setCard(found.card)
+    setMessage(found.message)
+    if (found.card !== null) {
       amountInput.current.focus()
-    } else if (status === 0) {
-      setMessage({ ok: false, text: 'Server not reachable. Try again.' })
-    } else {
-      setMessage({ ok: false, text: errorMessage(data, ERROR_MESSAGES) })
     }
   }
 
@@ -74,7 +70,7 @@ export default function TopUpTab({ initialUid }) {
     setBusy(false)
 
     if (status === 200) {
-      setReceipt({ number: card.number, paid: Number(amount), bonus: data.bonus, balance: data.balance, time: new Date() })
+      setReceipt({ number: card.number, paid: Number(amount), bonus: data.bonus, balance: data.balance, time: data.time })
       setRequestId(newRequestId())
     } else if (status === 0) {
       // The top-up may not have reached the server: keep the same request_id for the retry.
@@ -166,7 +162,7 @@ function Receipt({ receipt, onNew }) {
     <div className="receipt-page">
       <div className="receipt">
         <h3>Panda Land</h3>
-        <p>{formatDateTime(receipt.time)}</p>
+        <p>{receipt.time}</p>
         <p>Card #{receipt.number}</p>
         <p>Paid: {receipt.paid} MAD</p>
         {receipt.bonus > 0 && <p>Bonus: {receipt.bonus} points</p>}

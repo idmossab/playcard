@@ -25,7 +25,8 @@ type Transaction struct {
 	Type       string
 	DeviceName string // empty when the row was made by a staff member
 	StaffName  string // empty when the row was made by a device
-	CreatedAt  string
+	CreatedAt  string // UTC, "YYYY-MM-DD HH:MM:SS"
+	LocalTime  string // "DD/MM/YYYY HH:MM" in Casablanca time, filled by the service
 }
 
 // cardSelect reads a card with its balance and whether it ever had a top-up.

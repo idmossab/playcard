@@ -1,5 +1,7 @@
 // Small pieces shared by the cashier tabs.
 
+import { apiWithToken } from '../../auth.js'
+
 // MessageBox shows the result of the last action: green when it worked, red when not.
 // message is null (nothing to show) or { ok: true/false, text: '...' }.
 export function MessageBox({ message }) {
@@ -26,15 +28,16 @@ export function onEnter(fn) {
   }
 }
 
-// The hall's time zone: dates are shown in Casablanca time, whatever the PC says.
-const HALL_TIME = { timeZone: 'Africa/Casablanca', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }
-
-// formatDateTime shows a JavaScript date as "10/12/2026, 18:40" (Casablanca time).
-export function formatDateTime(date) {
-  return date.toLocaleString('en-GB', HALL_TIME)
-}
-
-// ledgerTime turns a ledger "created_at" ("2026-12-10 18:40:02", in UTC) into a JavaScript date.
-export function ledgerTime(createdAt) {
-  return new Date(createdAt.replace(' ', 'T') + 'Z')
+// findCardByUid looks one card up (POST /api/cards/lookup).
+// It returns { card, message }: the card found (or null), and a red message to show (or null).
+export async function findCardByUid(uid) {
+  const { status, data } = await apiWithToken('POST', '/api/cards/lookup', { card_uid: uid.trim() })
+  if (status === 200) {
+    return { card: data.cards[0], message: null }
+  }
+  if (status === 0) {
+    return { card: null, message: { ok: false, text: 'Server not reachable. Try again.' } }
+  }
+  const messages = { unknown_card: 'Unknown card.', bad_request: 'Please scan a card.' }
+  return { card: null, message: { ok: false, text: errorMessage(data, messages) } }
 }

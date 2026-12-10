@@ -92,3 +92,15 @@ func TestZoneHallClosed(t *testing.T) {
 		}
 	}
 }
+
+// TestLocalDateTime: a UTC ledger time is shown as day/month/year hour:minute in Casablanca time.
+func TestLocalDateTime(t *testing.T) {
+	utc := time.Date(2026, 12, 10, 21, 36, 0, 0, time.UTC)
+	want := utc.In(casablanca).Format("02/01/2006 15:04")
+	if got := localDateTime("2026-12-10 21:36:00"); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := localDateTime("bad"); got != "" {
+		t.Errorf("bad text: got %q, want empty", got)
+	}
+}
