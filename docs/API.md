@@ -64,12 +64,13 @@ X-Device-Key: <machine api_key>
 
 **Backend steps**
 1. Check `api_key` → unknown: `401`
-2. Find the card → not found: `404`
-3. Card blocked → `403`
-4. `request_id` already used → return the first answer, charge nothing
-5. Balance < machine price → `402`
-6. Add a transaction: `-price`, type `machine`
-7. Return `200`
+2. Device is not a machine → `403`
+3. `request_id` already used → return the current balance, charge nothing
+4. Find the card → not found: `404`
+5. Card blocked → `403`
+6. Balance < machine price → `402`
+7. Add a transaction: `-price`, type `machine`
+8. Return `200`
 
 **Responses**
 ```json

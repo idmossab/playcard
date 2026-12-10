@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"panda-land/internal/store"
 )
@@ -13,6 +14,8 @@ var (
 	ErrBadType                = errors.New("bad_type")
 	ErrChildrenDoNotMatchType = errors.New("children_do_not_match_type")
 	ErrCardAlreadyExists      = errors.New("card_already_exists")
+	ErrRequestIDAlreadyUsed   = errors.New("request_id_already_used")
+	ErrEmptyChildName         = errors.New("empty_child_name")
 )
 
 // NewCard is what the cashier sends to sell a card.
@@ -47,6 +50,14 @@ func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c 
 		return 0, ErrCardAlreadyExists
 	}
 
+	_, used, err := store.CardByRequestID(tx, c.RequestID)
+	if err != nil {
+		return 0, err
+	}
+	if used {
+		return 0, ErrRequestIDAlreadyUsed
+	}
+
 	cardID, err := saveNewCard(tx, deviceID, c)
 	if err != nil {
 		return 0, err
@@ -57,7 +68,7 @@ func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c 
 	return cardID, nil
 }
 
-// checkNewCard applies rules 1 to 4, which need no database.
+// checkNewCard applies the rules that need no database.
 func checkNewCard(kind string, c NewCard) error {
 	if kind != "cashier" {
 		return ErrNotCashier
@@ -71,6 +82,11 @@ func checkNewCard(kind string, c NewCard) error {
 	// Type 1 = 1 child, type 2 = 2 children.
 	if int64(len(c.Children)) != c.Type {
 		return ErrChildrenDoNotMatchType
+	}
+	for _, name := range c.Children {
+		if strings.TrimSpace(name) == "" {
+			return ErrEmptyChildName
+		}
 	}
 	return nil
 }
