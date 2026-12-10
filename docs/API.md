@@ -53,8 +53,8 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 13 | GET / PUT | `/api/settings` | Admin | ✅ defined |
 | 14 | GET / POST | `/api/devices` (+ `/update`, `/new-key`) | Admin | ✅ defined |
 | 15 | POST | `/api/cards/block` | Admin | ✅ defined |
-| 16 | POST | `/api/corrections` | Admin | ⏳ |
-| 17 | GET | `/api/reports/day` | Admin | ⏳ |
+| 16 | POST | `/api/corrections` | Admin | ✅ defined |
+| 17 | GET | `/api/reports/day` | Admin | ✅ defined |
 | 18 | PUT | `/api/cards` | Cashier | ✅ defined |
 | 19 | POST | `/api/cards/unblock` | Admin | ✅ defined |
 | 20 | POST | `/api/zone/close-session` | Cashier / Admin | ✅ defined |
@@ -1045,6 +1045,62 @@ A new random `api_key`; the old one stops working at once. Use it when a key was
 ```json
 200 { "ok": true, "name": "machine-3", "api_key": "8c1d…(64 hex)" }
 404 { "ok": false, "error": "unknown_device" }
+```
+
+---
+
+## Corrections and reports
+
+Admin only (`Authorization: Bearer <admin token>`). A cashier gets `403 forbidden`.
+
+### 16. POST `/api/corrections` — fix a card's points or money
+
+**Request** (`money_mad` is optional, default 0; negative = money given back to the customer)
+```json
+{ "number": 1, "points": -90, "money_mad": -90, "request_id": "fix-1" }
+```
+
+**Backend steps** (one transaction)
+1. `number` ≤ 0, `request_id` empty, or `points` and `money_mad` both 0 → `400 bad_request`
+2. `request_id` already in the ledger → `409 request_id_already_used`
+3. Card not found → `404 unknown_card` (a **blocked** card can be corrected)
+4. balance + points < 0 → `409 negative_balance` with the current balance
+5. Insert a ledger row: type `correction`, `points`, `money_mad`, `user_id` = admin, `device_id` NULL
+6. Return `200` with the new balance
+
+There is no note column, so the reason for the correction is not saved.
+
+**Responses**
+```json
+200 { "ok": true, "number": 1, "balance": 10 }
+400 { "ok": false, "error": "bad_request" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "request_id_already_used" }
+409 { "ok": false, "error": "negative_balance", "balance": 10 }
+```
+
+### 17. GET `/api/reports/day?date=2026-12-10` — the daily report
+
+`date` is optional (default: today in Casablanca time). The day is 00:00 → 24:00 **Casablanca time**; the backend turns it into a UTC range to read `ledger.created_at`.
+
+**Fields**
+- `money_total`: sum of `money_mad` of all rows of the day
+- `money_by_type`: money per ledger type (only types with money)
+- `points_spent`: points used by `machine`, `zone`, `cinema`, `extension`, as positive numbers (only types with rows)
+- `bonus_given`: bonus points given
+- `by_staff`: money and rows per staff user (rows made by a device are not in it)
+- `rows`: number of ledger rows of the day
+
+**Responses**
+```json
+200 { "ok": true, "date": "2026-12-10",
+      "money_total": 30,
+      "money_by_type": { "card_sale": 20, "topup": 100, "correction": -90 },
+      "points_spent": { "machine": 10 },
+      "bonus_given": 10,
+      "by_staff": [ { "username": "admin", "money": 30, "rows": 5 } ],
+      "rows": 9 }
+400 { "ok": false, "error": "bad_date" }
 ```
 
 ---
