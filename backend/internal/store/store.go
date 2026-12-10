@@ -40,6 +40,13 @@ func InsertLedger(tx *sql.Tx, cardID, points, moneyMAD int64, typ string, device
 	return err
 }
 
+// HasTopup tells if the card already has at least one "topup" row in the ledger.
+func HasTopup(tx *sql.Tx, cardID int64) (bool, error) {
+	var n int64
+	err := tx.QueryRow(`SELECT COUNT(*) FROM ledger WHERE card_id = ? AND type = 'topup'`, cardID).Scan(&n)
+	return n > 0, err
+}
+
 // InsertCard adds a new active card and returns its id. An empty phone is stored as NULL.
 func InsertCard(tx *sql.Tx, uid string, number, typ int64, parentName, parentPhone string) (int64, error) {
 	res, err := tx.Exec(
