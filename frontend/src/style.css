@@ -667,3 +667,155 @@ h1 {
   background: #fafafa;
   max-width: 480px;
 }
+
+/* ---------- Zone tablet (/zone), about 1280x800, touch ---------- */
+
+.zone {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fffdf7;
+  color: #222;
+  overflow: hidden;
+  user-select: none; /* a finger must not select text */
+}
+
+/* The card reader's input: on the page (so it can keep the focus), but invisible. */
+.reader-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  border: none;
+  pointer-events: none;
+}
+
+.zone-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  padding: 2rem 3rem;
+}
+
+.zone-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2rem;
+  text-align: center;
+}
+
+.zone-icon {
+  font-size: 10rem;
+}
+
+.zone-big {
+  font-size: 4.5rem;
+  font-weight: bold;
+}
+
+.zone-medium {
+  font-size: 2.5rem;
+}
+
+.zone-your-turn {
+  padding: 1rem 3rem;
+  border-radius: 1.5rem;
+  background: #2e7d32;
+  color: #fff;
+  font-size: 3.5rem;
+  font-weight: bold;
+}
+
+.zone-out {
+  background: #fdecea;
+  color: #c62828;
+}
+
+/* The card: number on the left, people in the middle, balance on the right. */
+.zone-card {
+  display: flex;
+  align-items: center;
+  gap: 2.5rem;
+  font-size: 2.2rem;
+}
+
+.zone-card-number {
+  font-size: 5rem;
+  font-weight: bold;
+}
+
+.zone-children {
+  font-weight: bold;
+}
+
+.zone-balance {
+  margin-left: auto;
+  font-size: 3rem;
+  font-weight: bold;
+  color: #1565c0;
+}
+
+.zone-note {
+  padding: 1rem 1.5rem;
+  border-radius: 1rem;
+  background: #fff3c4;
+  border: 2px solid #f0c000;
+  font-size: 1.8rem;
+}
+
+/* The 3 package buttons, side by side, very big. */
+.packages {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2rem;
+}
+
+.package {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  border: none;
+  border-radius: 2rem;
+  background: #1565c0;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.package:disabled {
+  background: #d6d6d6;
+  color: #777;
+  cursor: default;
+}
+
+.package-name {
+  font-size: 6rem;
+  font-weight: bold;
+}
+
+.package-price {
+  font-size: 2.5rem;
+}
+
+.package-reason {
+  font-size: 1.8rem;
+  font-weight: bold;
+}
+
+.zone-cancel {
+  align-self: center;
+  padding: 1rem 4rem;
+  border: none;
+  border-radius: 1rem;
+  background: #757575;
+  color: #fff;
+  font: inherit;
+  font-size: 2rem;
+}
