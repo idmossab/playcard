@@ -2,7 +2,16 @@
 
 import { useState } from 'react'
 import { apiPost } from '../api.js'
-import { apiWithToken, clearSession, saveSession } from '../auth.js'
+import { apiWithToken, authHeader, clearSession, saveSession } from '../auth.js'
+import { MessageBox } from './cashier/common.jsx'
+
+// passwordTooShort: the backend wants at least 8 characters. [...text] counts characters, not bytes.
+export function passwordTooShort(password) {
+  return [...password].length < 8
+}
+
+// The text shown when a password is too short.
+export const SHORT_PASSWORD = 'The password needs at least 8 characters.'
 
 // LoginForm asks for the username and password, and calls onLogin with the new session.
 // mayUse(role) says if this role may use the page; if not, refusedText is shown and nothing is saved.
@@ -55,7 +64,10 @@ export function LoginForm({ title, mayUse, refusedText, onLogin }) {
 }
 
 // TopBar shows the title, who is logged in, and the logout button.
+// "Change password" opens a small box under the bar.
 export function TopBar({ title, username, onLogout }) {
+  const [changing, setChanging] = useState(false)
+
   // logout ends the session on the server, then here, even if the server call fails.
   async function logout() {
     await apiWithToken('POST', '/api/logout')
@@ -64,11 +76,99 @@ export function TopBar({ title, username, onLogout }) {
   }
 
   return (
-    <header className="cashier-top">
-      <span className="cashier-title">{title}</span>
-      <span className="cashier-user">{username}</span>
-      <button onClick={logout}>Log out</button>
-    </header>
+    <>
+      <header className="cashier-top">
+        <span className="cashier-title">{title}</span>
+        <span className="cashier-user">{username}</span>
+        <button className="secondary" onClick={() => setChanging(true)}>
+          Change password
+        </button>
+        <button onClick={logout}>Log out</button>
+      </header>
+      {changing && <ChangePasswordBox onClose={() => setChanging(false)} onLogout={onLogout} />}
+    </>
+  )
+}
+
+// ChangePasswordBox lets any staff change their own password.
+// After a change the backend removes all my tokens, so the page must log in again.
+function ChangePasswordBox({ onClose, onLogout }) {
+  const [oldPassword, setOldPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [repeat, setRepeat] = useState('')
+  const [message, setMessage] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false) // true after the change: only "Log in again" is left
+
+  // save checks the two new passwords here, then sends the change.
+  async function save(event) {
+    event.preventDefault() // stay on this page
+    if (newPassword !== repeat) {
+      setMessage({ ok: false, text: 'The two new passwords are not the same.' })
+      return
+    }
+    if (passwordTooShort(newPassword)) {
+      setMessage({ ok: false, text: SHORT_PASSWORD })
+      return
+    }
+
+    // apiPost, not apiWithToken: a wrong old password also answers 401,
+    // and that one must not log me out.
+    setBusy(true)
+    const body = { old_password: oldPassword, new_password: newPassword }
+    const { status, data } = await apiPost('/api/me/password', body, authHeader())
+    setBusy(false)
+
+    if (status === 200) {
+      clearSession() // my token no longer works
+      setDone(true)
+      setMessage({ ok: true, text: 'Password changed. Please log in again.' })
+    } else if (status === 401 && data.error === 'bad_credentials') {
+      setMessage({ ok: false, text: 'The old password is wrong.' })
+    } else if (status === 401) {
+      clearSession() // any other 401: my token is no longer valid
+      onLogout()
+    } else if (status === 0) {
+      setMessage({ ok: false, text: 'Server not reachable. Try again.' })
+    } else {
+      setMessage({ ok: false, text: SHORT_PASSWORD }) // 400 bad_request: the password rule
+    }
+  }
+
+  if (done) {
+    return (
+      <div className="password-box">
+        <MessageBox message={message} />
+        <button onClick={onLogout}>Log in again</button>
+      </div>
+    )
+  }
+
+  return (
+    <form className="password-box" onSubmit={save}>
+      <h3>Change my password</h3>
+      <label>
+        Old password
+        <input type="password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} autoFocus />
+      </label>
+      <label>
+        New password
+        <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+      </label>
+      <label>
+        Repeat new password
+        <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+      </label>
+      <MessageBox message={message} />
+      <div className="password-buttons">
+        <button type="submit" disabled={busy || oldPassword === '' || newPassword === ''}>
+          Save
+        </button>
+        <button type="button" className="secondary" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </form>
   )
 }
 

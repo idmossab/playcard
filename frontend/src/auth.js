@@ -36,11 +36,17 @@ export function onLoggedOut(fn) {
   whenLoggedOut = fn
 }
 
+// authHeader returns { Authorization: 'Bearer <token>' } with the saved token.
+// Use it alone (with apiPost) only when a 401 must NOT log out, like a wrong old password.
+export function authHeader() {
+  const session = loadSession()
+  return { Authorization: 'Bearer ' + (session ? session.token : '') }
+}
+
 // apiWithToken calls the backend like apiGet / apiPost, with "Authorization: Bearer <token>".
 // method is 'GET', 'POST' or 'PUT'. On 401 it clears the session and calls the onLoggedOut function.
 export async function apiWithToken(method, path, body) {
-  const session = loadSession()
-  const headers = { Authorization: 'Bearer ' + (session ? session.token : '') }
+  const headers = authHeader()
 
   let answer
   if (method === 'GET') {

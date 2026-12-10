@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { apiWithToken, loadSession, onLoggedOut } from '../auth.js'
 import DevicesTab from './admin/DevicesTab.jsx'
 import SettingsTab from './admin/SettingsTab.jsx'
+import UsersTab from './admin/UsersTab.jsx'
 import { LoginForm, Tabs, TopBar } from './staff.jsx'
 
-// The 4 tabs of the admin screen. Users and Reports come in later steps.
+// The 4 tabs of the admin screen. Reports comes in a later step.
 const TABS = [
   { id: 'settings', label: 'Settings' },
   { id: 'devices', label: 'Devices' },
@@ -60,19 +61,22 @@ function AdminLayout({ session, onLogout }) {
       <TopBar title="Panda Land - Admin" username={session.username} onLogout={onLogout} />
       <Tabs tabs={TABS} current={tab} onChoose={setTab} />
       <main className="cashier-content">
-        <TabContent tab={tab} />
+        <TabContent tab={tab} username={session.username} />
       </main>
     </div>
   )
 }
 
 // TabContent shows the open tab. Tabs without a form yet show only their title.
-function TabContent({ tab }) {
+function TabContent({ tab, username }) {
   if (tab === 'settings') {
     return <SettingsTab />
   }
   if (tab === 'devices') {
     return <DevicesTab />
+  }
+  if (tab === 'users') {
+    return <UsersTab myUsername={username} />
   }
   const current = TABS.find((t) => t.id === tab)
   return <h2>{current.label}</h2>
