@@ -27,7 +27,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | # | Method | URL | Who calls it | Status |
 |---|---|---|---|---|
 | 1 | POST | `/api/machine/tap` | ESP32 (machine) | ✅ defined |
-| 2 | POST | `/api/zone/card` | Zone tablet | ⏳ |
+| 2 | POST | `/api/zone/card` | Zone tablet | ✅ defined |
 | 3 | POST | `/api/zone/enter` | Zone tablet | ⏳ |
 | 4 | POST | `/api/zone/exit` | Zone tablet | ⏳ |
 | 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ⏳ |
@@ -83,6 +83,65 @@ X-Device-Key: <machine api_key>
 **ESP32 after the answer**
 - `200` → show OK and start the game
 - anything else → show the error, do not start the game
+
+---
+
+## 2. POST `/api/zone/card`
+
+**Who:** Zone tablet (device of kind `zone_door`)
+**What:** a parent taps a card; the tablet shows the card and the packages it can buy now.
+This endpoint only reads: no `request_id`, no points taken, no session created.
+
+**Request**
+```
+POST /api/zone/card
+X-Device-Key: <zone-door api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3" }
+```
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a zone door → `403 not_a_zone_door`
+3. `card_uid` empty → `400 bad_request`
+4. Card not found → `404 unknown_card`
+5. Card blocked → `403 card_blocked`
+6. Card already has a session `waiting` or `active` → `409 session_already_open`
+7. Hall closed now (before opening or from closing time, settings `hours_mon` … `hours_sun`,
+   e.g. `"10:00-20:00"`, local time Africa/Casablanca) → `409 hall_closed`
+8. Build the 3 packages with the price for the card type
+   (type 1: `zone_1p_1h`, `zone_1p_2h`, `zone_1p_3h` / type 2: `zone_2p_1h`, `zone_2p_2h`, `zone_2p_3h`).
+   For each package, in this order:
+   - now + package hours is after today's closing time → `allowed: false`, `reason: "after_closing"`
+   - balance < price → `allowed: false`, `reason: "not_enough_points"`
+   - else → `allowed: true`, `reason: ""`
+9. Return `200`
+
+Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h `after_closing`.
+
+**Responses**
+```json
+200 {
+  "ok": true,
+  "card": { "number": 1, "type": 2, "parent_name": "Ahmed", "children": ["Adam", "Sara"], "balance": 60 },
+  "packages": [
+    { "package": "1h", "price": 50,  "allowed": true,  "reason": "" },
+    { "package": "2h", "price": 90,  "allowed": false, "reason": "not_enough_points" },
+    { "package": "3h", "price": 120, "allowed": false, "reason": "not_enough_points" }
+  ]
+}
+400 { "ok": false, "error": "bad_request" }
+403 { "ok": false, "error": "not_a_zone_door" }
+403 { "ok": false, "error": "card_blocked" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "session_already_open" }
+409 { "ok": false, "error": "hall_closed" }
+```
+
+**Tablet after the answer**
+- `200` → show the card and the packages; only `allowed: true` packages can be chosen
+- anything else → show the error
 
 ---
 
