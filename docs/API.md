@@ -28,7 +28,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 |---|---|---|---|---|
 | 1 | POST | `/api/machine/tap` | ESP32 (machine) | ✅ defined |
 | 2 | POST | `/api/zone/card` | Zone tablet | ✅ defined |
-| 3 | POST | `/api/zone/enter` | Zone tablet | ⏳ |
+| 3 | POST | `/api/zone/enter` | Zone tablet | ✅ defined |
 | 4 | POST | `/api/zone/exit` | Zone tablet | ⏳ |
 | 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ⏳ |
 | 6 | POST | `/api/cards` | Cashier | ✅ defined |
@@ -142,6 +142,66 @@ Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h 
 **Tablet after the answer**
 - `200` → show the card and the packages; only `allowed: true` packages can be chosen
 - anything else → show the error
+
+---
+
+## 3. POST `/api/zone/enter`
+
+**Who:** Zone tablet (device of kind `zone_door`)
+**What:** the parent picks a package; the children enter the play zone and the points are taken.
+No waiting list yet: if the zone is full, the entry is refused.
+
+**Request**
+```
+POST /api/zone/enter
+X-Device-Key: <zone-door api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3", "package": "1h", "request_id": "z-000201" }
+```
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a zone door → `403 not_a_zone_door`
+3. `card_uid`, `package` or `request_id` empty → `400 bad_request`
+4. `package` is not `1h`, `2h` or `3h` → `400 bad_package`
+5. `request_id` already used → `200` with the card's open session and current balance, charge nothing
+6. Card not found → `404 unknown_card`
+7. Card blocked → `403 card_blocked`
+8. Card already has a session `waiting` or `active` → `409 session_already_open`
+9. Hall closed now → `409 hall_closed`
+10. The chosen package is not allowed (same rules as endpoint 2):
+    - ends after closing time → `409 after_closing`
+    - balance < price → `402 not_enough_points`
+11. Capacity: children with state `inside` or `temp_out` in `active` sessions + places needed
+    (card type: 1 or 2) > `zone_capacity` → `409 zone_full`
+12. Create the session: status `active`, `started_at` = now, `ends_at` = now + package hours (both UTC, `YYYY-MM-DD HH:MM:SS`)
+13. One `session_kids` row per child of the card, state `inside`
+14. Add a transaction: `-price`, type `zone`, made by the zone door
+15. Return `200`
+
+Steps 5 to 14 run in one SQL transaction.
+
+**Responses**
+```json
+200 { "ok": true, "session_id": 12, "ends_at": "20:00", "balance": 50 }
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "bad_package" }
+402 { "ok": false, "error": "not_enough_points", "balance": 5 }
+403 { "ok": false, "error": "not_a_zone_door" }
+403 { "ok": false, "error": "card_blocked" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "session_already_open" }
+409 { "ok": false, "error": "hall_closed" }
+409 { "ok": false, "error": "after_closing" }
+409 { "ok": false, "error": "zone_full" }
+```
+`ends_at` is shown as `HH:MM` in Casablanca time.
+With a repeated `request_id`, if the session is already finished, `session_id` is `0` and `ends_at` is `""`.
+
+**Tablet after the answer**
+- `200` → show "welcome" and the end time; open the door
+- anything else → show the error, the door stays closed
 
 ---
 

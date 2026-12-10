@@ -53,6 +53,24 @@ func TestZoneNotEnoughPoints(t *testing.T) {
 	}
 }
 
+// TestCheckCapacity: capacity 40 with 39 inside has room for 1 child, not for 2.
+func TestCheckCapacity(t *testing.T) {
+	if err := checkCapacity(40, 39, 1); err != nil {
+		t.Errorf("type 1: err = %v, want nil", err)
+	}
+	if err := checkCapacity(40, 39, 2); !errors.Is(err, ErrZoneFull) {
+		t.Errorf("type 2: err = %v, want zone_full", err)
+	}
+}
+
+// TestLocalClock: 20:00 Casablanca, saved as UTC text, is shown again as "20:00".
+func TestLocalClock(t *testing.T) {
+	saved := wednesdayAt(20, 0).UTC().Format(sqliteTimeFormat)
+	if got := localClock(saved); got != "20:00" {
+		t.Errorf("localClock(%q) = %q, want %q", saved, got, "20:00")
+	}
+}
+
 // TestZoneHallClosed: at 09:00 the hall (opens 10:00) is closed, and at 20:00 too.
 func TestZoneHallClosed(t *testing.T) {
 	for _, now := range []time.Time{wednesdayAt(9, 0), wednesdayAt(20, 0)} {

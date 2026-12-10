@@ -29,6 +29,7 @@ func main() {
 	mux.Handle("POST /api/cards/lookup", middleware.DeviceAuth(conn, handler.LookupCards(conn)))
 	mux.Handle("POST /api/topups", middleware.DeviceAuth(conn, handler.TopUp(conn)))
 	mux.Handle("POST /api/zone/card", middleware.DeviceAuth(conn, handler.ZoneCard(conn)))
+	mux.Handle("POST /api/zone/enter", middleware.DeviceAuth(conn, handler.ZoneEnter(conn)))
 
 	log.Println("server running on :8000")
 	log.Fatal(http.ListenAndServe(":8000", mux))

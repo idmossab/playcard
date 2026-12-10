@@ -17,6 +17,20 @@ func AllSettings(conn *sql.DB) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return scanSettings(rows)
+}
+
+// AllSettingsTx is AllSettings, inside a transaction.
+func AllSettingsTx(tx *sql.Tx) (map[string]string, error) {
+	rows, err := tx.Query(`SELECT key, value FROM settings`)
+	if err != nil {
+		return nil, err
+	}
+	return scanSettings(rows)
+}
+
+// scanSettings reads key/value rows into a map, then closes the rows.
+func scanSettings(rows *sql.Rows) (map[string]string, error) {
 	defer rows.Close()
 
 	settings := map[string]string{}
