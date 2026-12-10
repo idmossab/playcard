@@ -26,6 +26,63 @@ func OpenSession(tx *sql.Tx, cardID int64) (sessionID int64, endsAt string, foun
 	return sessionID, endsAt, err == nil, err
 }
 
+// ActiveSession returns the card's "active" session, if there is one.
+// endsAt is in UTC, "YYYY-MM-DD HH:MM:SS".
+func ActiveSession(tx *sql.Tx, cardID int64) (sessionID int64, endsAt string, found bool, err error) {
+	err = tx.QueryRow(
+		`SELECT id, ends_at FROM sessions
+		 WHERE card_id = ? AND status = 'active'
+		 ORDER BY id DESC LIMIT 1`, cardID,
+	).Scan(&sessionID, &endsAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", false, nil
+	}
+	return sessionID, endsAt, err == nil, err
+}
+
+// SessionKid is one child in a session, with their state ("inside", "temp_out" or "out").
+type SessionKid struct {
+	ChildID int64
+	Name    string
+	State   string
+}
+
+// SessionKids returns every child of the session, with their name and state.
+func SessionKids(tx *sql.Tx, sessionID int64) ([]SessionKid, error) {
+	rows, err := tx.Query(
+		`SELECT k.child_id, c.name, k.state FROM session_kids k
+		 JOIN children c ON c.id = k.child_id
+		 WHERE k.session_id = ?
+		 ORDER BY k.child_id`, sessionID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	kids := []SessionKid{}
+	for rows.Next() {
+		var k SessionKid
+		if err := rows.Scan(&k.ChildID, &k.Name, &k.State); err != nil {
+			return nil, err
+		}
+		kids = append(kids, k)
+	}
+	return kids, rows.Err()
+}
+
+// SetKidState changes one child's state in a session.
+func SetKidState(tx *sql.Tx, sessionID, childID int64, state string) error {
+	_, err := tx.Exec(`UPDATE session_kids SET state = ? WHERE session_id = ? AND child_id = ?`, state, sessionID, childID)
+	return err
+}
+
+// FinishSession sets the session status to "finished".
+func FinishSession(tx *sql.Tx, sessionID int64) error {
+	_, err := tx.Exec(`UPDATE sessions SET status = 'finished' WHERE id = ?`, sessionID)
+	return err
+}
+
 // ChildrenInZone counts the children inside the zone now ("inside" or "temp_out" in an active session).
 func ChildrenInZone(tx *sql.Tx) (int64, error) {
 	var n int64

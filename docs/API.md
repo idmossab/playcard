@@ -29,7 +29,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 1 | POST | `/api/machine/tap` | ESP32 (machine) | ✅ defined |
 | 2 | POST | `/api/zone/card` | Zone tablet | ✅ defined |
 | 3 | POST | `/api/zone/enter` | Zone tablet | ✅ defined |
-| 4 | POST | `/api/zone/exit` | Zone tablet | ⏳ |
+| 4 | POST | `/api/zone/exit` | Zone tablet | ✅ defined |
 | 5 | POST | `/api/cinema/tap` | ESP32 (cinema door) | ⏳ |
 | 6 | POST | `/api/cards` | Cashier | ✅ defined |
 | 7 | POST | `/api/cards/lookup` | Cashier | ✅ defined |
@@ -201,6 +201,75 @@ With a repeated `request_id`, if the session is already finished, `session_id` i
 
 **Tablet after the answer**
 - `200` → show "welcome" and the end time; open the door
+- anything else → show the error, the door stays closed
+
+---
+
+## 4. POST `/api/zone/exit`
+
+**Who:** Zone tablet (device of kind `zone_door`)
+**What:** one or more children go out for a moment, come back, or leave for good.
+No money moves: no `request_id`, no transaction in the ledger.
+
+**Request**
+```
+POST /api/zone/exit
+X-Device-Key: <zone-door api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3", "children": ["Sara"], "action": "temp" }
+```
+`action` is one of:
+- `temp` — the child goes out for a moment (toilet, food). The timer keeps running.
+- `back` — the child comes back in after a `temp`.
+- `final` — the child leaves for good.
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a zone door → `403 not_a_zone_door`
+3. `card_uid` empty or `children` empty → `400 bad_request`
+4. `action` is not `temp`, `back` or `final` → `400 bad_action`
+5. Card not found → `404 unknown_card` (a blocked card **can** still exit)
+6. Card has no `active` session → `409 no_open_session`
+7. A name in `children` is not a child of this session → `400 child_not_in_session`
+8. Change each child's state:
+
+   | action | from | to |
+   |---|---|---|
+   | `temp` | `inside` | `temp_out` |
+   | `back` | `temp_out` | `inside` — only before `ends_at`, else `409 time_over` |
+   | `final` | `inside` or `temp_out` | `out` |
+
+   Any other change → `409 bad_state` (with the child's name and state).
+   If one child fails, nothing is changed.
+9. Every child of the session is `out` → session status `finished`
+10. Return `200` with **all** the children of the session
+
+Steps 5 to 9 run in one SQL transaction.
+
+**Responses**
+```json
+200 {
+  "ok": true,
+  "session_status": "active",
+  "children": [
+    { "name": "Adam", "state": "inside" },
+    { "name": "Sara", "state": "temp_out" }
+  ]
+}
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "bad_action" }
+400 { "ok": false, "error": "child_not_in_session" }
+403 { "ok": false, "error": "not_a_zone_door" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "no_open_session" }
+409 { "ok": false, "error": "time_over" }
+409 { "ok": false, "error": "bad_state", "child": "Sara", "state": "out" }
+```
+`session_status` is `"finished"` when the last child went out.
+
+**Tablet after the answer**
+- `200` → open the door, show the children's states
 - anything else → show the error, the door stays closed
 
 ---
