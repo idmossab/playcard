@@ -36,7 +36,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 8 | POST | `/api/topups` | Cashier | ✅ defined |
 | 9 | POST | `/api/extensions` | Cashier | ✅ defined |
 | 10 | POST | `/api/cards/replace` | Cashier | ✅ defined |
-| 11 | GET | `/api/tv` | TV | ⏳ |
+| 11 | GET | `/api/tv` | TV | ✅ defined |
 | 12 | POST | `/api/login` | Cashier / Admin | ⏳ |
 | 13 | GET / PUT | `/api/settings` | Admin | ⏳ |
 | 14 | GET / POST | `/api/devices` | Admin | ⏳ |
@@ -289,6 +289,31 @@ X-Device-Key: <zone-door api_key>
 Steps 5 to 10 run in one SQL transaction.
 When children leave, the waiting list does not move by itself: the next card's parent taps again (endpoint 3).
 
+**Responses**
+```json
+200 {
+  "ok": true,
+  "session_status": "active",
+  "children": [
+    { "name": "Adam", "state": "inside" },
+    { "name": "Sara", "state": "temp_out" }
+  ]
+}
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "bad_action" }
+400 { "ok": false, "error": "child_not_in_session" }
+403 { "ok": false, "error": "not_a_zone_door" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "no_open_session" }
+409 { "ok": false, "error": "time_over" }
+409 { "ok": false, "error": "bad_state", "child": "Sara", "state": "out" }
+```
+`session_status` is `"finished"` when the last child went out.
+
+**Tablet after the answer**
+- `200` → open the door, show the children's states
+- anything else → show the error, the door stays closed
+
 ---
 
 ## 5. POST `/api/cinema/tap`
@@ -341,30 +366,59 @@ With a repeated `request_id`, `persons` and `price` are computed again from the 
 - `200` → show OK and open the door
 - anything else → show the error, the door stays closed
 
+---
+
+## 11. GET `/api/tv`
+
+**Who:** the TV screen (device of kind `tv`)
+**What:** shows every child in the play zone with their time left, and the waiting list.
+This endpoint only reads. The TV calls it again every few seconds.
+
+**Request**
+```
+GET /api/tv
+X-Device-Key: <tv api_key>
+```
+No body.
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a TV → `403 not_a_tv`
+3. Read every child with state `inside` or `temp_out` in an `active` session
+4. For each child: `remaining` = `ends_at` − now; `minutes_left` = remaining in whole minutes
+   (cut toward zero, negative when the time is over), and a color
+   (settings `warning_minutes` = 5, `grace_minutes` = 10):
+
+   | condition (in this order) | color |
+   |---|---|
+   | state `temp_out` | `out` |
+   | remaining > `warning_minutes` | `green` |
+   | remaining > 0 | `orange` |
+   | remaining > −`grace_minutes` | `red` |
+   | otherwise | `red_blink` |
+
+   Examples: 20 min left → green, exactly 5 → orange, 0 → red, 9 over → red, 10 over → red_blink.
+5. Sort the children: smallest time left first (the most urgent at the top)
+6. Waiting list: every `waiting` session in order, with the card number, its position and
+   `your_turn` (same rule as endpoint 3: first in line and enough free places — only the first can be `true`)
+7. Return `200`
+
 **Responses**
 ```json
 200 {
   "ok": true,
-  "session_status": "active",
-  "children": [
-    { "name": "Adam", "state": "inside" },
-    { "name": "Sara", "state": "temp_out" }
+  "now": "19:30",
+  "kids": [
+    { "card_number": 1, "name": "Adam", "state": "inside",   "ends_at": "20:23", "minutes_left": 53, "color": "green" },
+    { "card_number": 1, "name": "Sara", "state": "temp_out", "ends_at": "20:23", "minutes_left": 53, "color": "out" }
+  ],
+  "waiting": [
+    { "card_number": 5, "position": 1, "your_turn": false }
   ]
 }
-400 { "ok": false, "error": "bad_request" }
-400 { "ok": false, "error": "bad_action" }
-400 { "ok": false, "error": "child_not_in_session" }
-403 { "ok": false, "error": "not_a_zone_door" }
-404 { "ok": false, "error": "unknown_card" }
-409 { "ok": false, "error": "no_open_session" }
-409 { "ok": false, "error": "time_over" }
-409 { "ok": false, "error": "bad_state", "child": "Sara", "state": "out" }
+403 { "ok": false, "error": "not_a_tv" }
 ```
-`session_status` is `"finished"` when the last child went out.
-
-**Tablet after the answer**
-- `200` → open the door, show the children's states
-- anything else → show the error, the door stays closed
+All times are `HH:MM` in Casablanca time.
 
 ---
 

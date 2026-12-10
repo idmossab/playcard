@@ -33,6 +33,7 @@ func main() {
 	mux.Handle("POST /api/zone/exit", middleware.DeviceAuth(conn, handler.ZoneExit(conn)))
 	mux.Handle("POST /api/cinema/tap", middleware.DeviceAuth(conn, handler.CinemaTap(conn)))
 	mux.Handle("POST /api/extensions", middleware.DeviceAuth(conn, handler.ExtendSession(conn)))
+	mux.Handle("GET /api/tv", middleware.DeviceAuth(conn, handler.TV(conn)))
 
 	log.Println("server running on :8000")
 	log.Fatal(http.ListenAndServe(":8000", mux))
