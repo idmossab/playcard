@@ -15,6 +15,7 @@ var (
 	ErrChildrenDoNotMatchType = errors.New("children_do_not_match_type")
 	ErrCardAlreadyExists      = errors.New("card_already_exists")
 	ErrRequestIDAlreadyUsed   = errors.New("request_id_already_used")
+	ErrNumberAlreadyUsed      = errors.New("number_already_used")
 	ErrEmptyChildName         = errors.New("empty_child_name")
 )
 
@@ -49,6 +50,14 @@ func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c 
 	}
 	if exists {
 		return 0, ErrCardAlreadyExists
+	}
+
+	_, numberUsed, err := store.CardByNumber(tx, c.Number)
+	if err != nil {
+		return 0, err
+	}
+	if numberUsed {
+		return 0, ErrNumberAlreadyUsed
 	}
 
 	_, used, err := store.CardByRequestID(tx, c.RequestID)

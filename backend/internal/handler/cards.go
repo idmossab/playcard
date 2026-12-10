@@ -48,7 +48,8 @@ func SellCard(conn *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest), errors.Is(err, service.ErrBadType), errors.Is(err, service.ErrChildrenDoNotMatchType), errors.Is(err, service.ErrEmptyChildName):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
-		case errors.Is(err, service.ErrCardAlreadyExists), errors.Is(err, service.ErrRequestIDAlreadyUsed):
+		case errors.Is(err, service.ErrCardAlreadyExists), errors.Is(err, service.ErrRequestIDAlreadyUsed),
+			errors.Is(err, service.ErrNumberAlreadyUsed):
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 		default:
 			log.Println("sell card:", err)

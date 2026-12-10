@@ -24,7 +24,7 @@ CREATE TABLE devices (
 CREATE TABLE cards (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     uid          TEXT    NOT NULL UNIQUE,
-    number       INTEGER NOT NULL,
+    number       INTEGER NOT NULL UNIQUE,
     type         INTEGER NOT NULL CHECK (type IN (1, 2)),
     status       TEXT    NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'blocked')),
     parent_name  TEXT    NOT NULL,

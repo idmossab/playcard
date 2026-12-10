@@ -470,12 +470,13 @@ X-Device-Key: <cashier api_key>
 5. Number of children ≠ `type` (type 1 = 1 child, type 2 = 2 children) → `400 children_do_not_match_type`
 6. A child name is empty → `400 empty_child_name`
 7. `card_uid` already exists → `409 card_already_exists`
-8. `request_id` already used → `409 request_id_already_used`
-9. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
-10. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), made by the cashier device
-11. Return `200`
+8. `number` already used by another card (blocked cards included) → `409 number_already_used`
+9. `request_id` already used → `409 request_id_already_used`
+10. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
+11. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), made by the cashier device
+12. Return `200`
 
-Steps 7 to 10 run in one SQL transaction.
+Steps 7 to 11 run in one SQL transaction. `number` is UNIQUE in the `cards` table.
 
 **Responses**
 ```json
@@ -486,6 +487,7 @@ Steps 7 to 10 run in one SQL transaction.
 400  { "ok": false, "error": "empty_child_name" }
 403  { "ok": false, "error": "not_a_cashier" }
 409  { "ok": false, "error": "card_already_exists" }
+409  { "ok": false, "error": "number_already_used" }
 409  { "ok": false, "error": "request_id_already_used" }
 ```
 
@@ -663,27 +665,50 @@ With a repeated `request_id`, `price` is computed again from today's settings; i
 
 ### 10. POST `/api/cards/replace` — replace a lost card
 
-**Who:** Cashier
+**Who:** Cashier (device of kind `cashier`)
 
 **Request**
-```json
-{ "old_number": 37, "new_card_uid": "09:FF:12:7A", "request_id": "c-000502" }
 ```
-Uses the card **number**, because the old card is not in the customer's hand.
+POST /api/cards/replace
+X-Device-Key: <cashier api_key>
+```
+```json
+{ "old_number": 37, "new_card_uid": "09:FF:12:7A", "new_number": 52, "request_id": "rep-000502" }
+```
+Uses the old card's **number**, because the old card is not in the customer's hand.
+**Decision:** the new card gets a **new printed number** (`number` is UNIQUE in `cards`).
 
 **Backend steps**
-1. Old card → `blocked`
-2. New card gets the same parent and children
-3. Transactions: `-balance` on the old card and `+balance` on the new card (type `transfer`),
-   plus `card_sale` with `money_mad` = card price (20)
+1. Check `api_key` → unknown: `401`
+2. Device is not a cashier → `403 not_a_cashier`
+3. `new_card_uid` or `request_id` empty, or `old_number` / `new_number` ≤ 0 → `400 bad_request`
+4. `request_id` already used → `409 request_id_already_used`
+5. Old card (by number) not found → `404 unknown_card` (an old card that is already blocked is allowed)
+6. Old card has a `waiting` or `active` zone session → `409 session_open`
+7. `new_card_uid` already exists → `409 card_already_exists`
+8. `new_number` already used → `409 number_already_used`
+9. Old card → `blocked`
+10. New card (`active`): same type, `parent_name`, `parent_phone`, and the same children names
+11. Move the points, only if the old balance > 0:
+    - old card: `-balance`, type `transfer`, `request_id`
+    - new card: `+balance`, type `transfer`, `request_id` + `"-in"`
+12. Card sale on the new card: 0 points, `money_mad` = `card_price` (20), type `card_sale`, `request_id` + `"-sale"`
+13. Return `200`
 
-**Response**
+All ledger rows are made by the cashier device. Steps 4 to 12 run in one SQL transaction.
+
+**Responses**
 ```json
-200 { "ok": true, "balance": 40 }
+200 { "ok": true, "old_number": 37, "new_number": 52, "balance": 40 }
+400 { "ok": false, "error": "bad_request" }
+403 { "ok": false, "error": "not_a_cashier" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "request_id_already_used" }
+409 { "ok": false, "error": "session_open" }
+409 { "ok": false, "error": "card_already_exists" }
+409 { "ok": false, "error": "number_already_used" }
 ```
-
-> **Open question:** does the new card keep the **same number** (37) or get a **new number**?
-> Same number → `number` is not UNIQUE in `cards`.
+`balance` is the new card's balance (the old card's balance, moved).
 
 ### 15. POST `/api/cards/block` — block a card
 
