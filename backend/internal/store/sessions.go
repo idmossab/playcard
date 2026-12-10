@@ -67,6 +67,12 @@ func ActivateSession(tx *sql.Tx, sessionID int64, startedAt, endsAt string) erro
 	return err
 }
 
+// SetSessionEndsAt changes the end time of a session. endsAt is UTC text.
+func SetSessionEndsAt(tx *sql.Tx, sessionID int64, endsAt string) error {
+	_, err := tx.Exec(`UPDATE sessions SET ends_at = ? WHERE id = ?`, endsAt, sessionID)
+	return err
+}
+
 // SessionKid is one child in a session, with their state ("inside", "temp_out" or "out").
 type SessionKid struct {
 	ChildID int64

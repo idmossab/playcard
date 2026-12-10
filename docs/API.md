@@ -34,7 +34,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 6 | POST | `/api/cards` | Cashier | ✅ defined |
 | 7 | POST | `/api/cards/lookup` | Cashier | ✅ defined |
 | 8 | POST | `/api/topups` | Cashier | ✅ defined |
-| 9 | POST | `/api/extensions` | Cashier | ⏳ |
+| 9 | POST | `/api/extensions` | Cashier | ✅ defined |
 | 10 | POST | `/api/cards/replace` | Cashier | ✅ defined |
 | 11 | GET | `/api/tv` | TV | ⏳ |
 | 12 | POST | `/api/login` | Cashier / Admin | ⏳ |
@@ -538,6 +538,56 @@ Second top-up 100 → bonus 0.
 403  { "ok": false, "error": "card_blocked" }
 404  { "ok": false, "error": "unknown_card" }
 ```
+
+### 9. POST `/api/extensions` — add one hour to a zone session
+
+**Who:** Cashier (device of kind `cashier`)
+
+**Request**
+```
+POST /api/extensions
+X-Device-Key: <cashier api_key>
+```
+```json
+{ "card_uid": "04:A1:B2:C3", "request_id": "ext-000401" }
+```
+
+**Backend steps**
+1. Check `api_key` → unknown: `401`
+2. Device is not a cashier → `403 not_a_cashier`
+3. `card_uid` or `request_id` empty → `400 bad_request`
+4. `request_id` already used → `200` with the session's current `ends_at` and balance, charge nothing
+5. Card not found → `404 unknown_card`
+6. Card blocked → `403 card_blocked`
+7. Card has no `active` session (a `waiting` session does not count) → `409 no_open_session`
+8. Hall closed now → `409 hall_closed`
+9. New end = **current `ends_at` + 1 hour** (not now + 1 hour).
+   New end after today's closing time → `409 after_closing`
+10. Price = the 1h package for the card type (`zone_1p_1h` = 30 or `zone_2p_1h` = 50)
+11. Balance < price → `402 not_enough_points`
+12. The session's `ends_at` = new end (UTC, `YYYY-MM-DD HH:MM:SS`)
+13. Add a transaction: `-price`, type `extension`, made by the cashier
+14. Return `200`
+
+Steps 4 to 13 run in one SQL transaction.
+
+Examples (closing 20:00): ends 18:00 → new end 19:00. Ends 19:30 → `after_closing`.
+Time already over (ended 18:55, now 19:00) → new end 19:55: the late minutes are not given back.
+
+**Responses**
+```json
+200 { "ok": true, "ends_at": "21:23", "price": 50, "balance": 0 }
+400 { "ok": false, "error": "bad_request" }
+402 { "ok": false, "error": "not_enough_points", "balance": 0 }
+403 { "ok": false, "error": "not_a_cashier" }
+403 { "ok": false, "error": "card_blocked" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "no_open_session" }
+409 { "ok": false, "error": "hall_closed" }
+409 { "ok": false, "error": "after_closing" }
+```
+`ends_at` is shown as `HH:MM` in Casablanca time.
+With a repeated `request_id`, `price` is computed again from today's settings; if the session is already finished, `ends_at` is `""`.
 
 ### 18. PUT `/api/cards` — edit card info
 
