@@ -1,0 +1,2 @@
+Placeholder so that "go build" works before "npm run build".
+Kept in frontend/public/ so every build puts it back.

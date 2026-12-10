@@ -1,2 +1,5 @@
 *.db
 backups/
+frontend/node_modules/
+backend/web/dist/*
+!backend/web/dist/placeholder.txt

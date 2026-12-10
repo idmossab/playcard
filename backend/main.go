@@ -13,6 +13,7 @@ import (
 	"panda-land/internal/middleware"
 	"panda-land/internal/service"
 	"panda-land/internal/tokens"
+	"panda-land/web"
 )
 
 func main() {
@@ -77,6 +78,15 @@ func main() {
 	mux.Handle("POST /api/zone/exit", middleware.DeviceAuth(conn, handler.ZoneExit(conn)))
 	mux.Handle("POST /api/cinema/tap", middleware.DeviceAuth(conn, handler.CinemaTap(conn)))
 	mux.Handle("GET /api/tv", middleware.DeviceAuth(conn, handler.TV(conn)))
+
+	// Any other /api/... address: a JSON 404, never the React page.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+	})
+	// Everything else: the React app (web/dist).
+	mux.Handle("/", web.Handler())
 
 	backupDir := os.Getenv("PANDA_BACKUP_DIR")
 	if backupDir == "" {
