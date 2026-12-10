@@ -39,7 +39,7 @@ func NewStore() *Store {
 
 // Create makes a new random token for the user, valid for Lifetime from now.
 func (s *Store) Create(user User, now time.Time) (token string, expiresAt time.Time, err error) {
-	token, err = randomToken()
+	token, err = NewSecret()
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -86,8 +86,9 @@ func (s *Store) RemoveUser(userID int64) {
 	}
 }
 
-// randomToken returns 32 random bytes from crypto/rand, as 64 hex characters.
-func randomToken() (string, error) {
+// NewSecret returns 32 random bytes from crypto/rand, as 64 hex characters.
+// Used for login tokens and device api keys.
+func NewSecret() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err

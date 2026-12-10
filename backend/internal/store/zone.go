@@ -11,6 +11,12 @@ func AllSettings(conn *sql.DB) (map[string]string, error) {
 	return scanSettings(rows)
 }
 
+// SetSetting changes the value of one setting.
+func SetSetting(tx *sql.Tx, key, value string) error {
+	_, err := tx.Exec(`UPDATE settings SET value = ? WHERE key = ?`, value, key)
+	return err
+}
+
 // AllSettingsTx is AllSettings, inside a transaction.
 func AllSettingsTx(tx *sql.Tx) (map[string]string, error) {
 	rows, err := tx.Query(`SELECT key, value FROM settings`)

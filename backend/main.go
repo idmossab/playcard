@@ -54,6 +54,12 @@ func main() {
 	mux.Handle("POST /api/users", admin(handler.CreateUser(conn)))
 	mux.Handle("GET /api/users", admin(handler.ListUsers(conn)))
 	mux.Handle("POST /api/users/password", admin(handler.ResetPassword(conn, tokenStore)))
+	mux.Handle("GET /api/settings", admin(handler.GetSettings(conn)))
+	mux.Handle("PUT /api/settings", admin(handler.UpdateSettings(conn)))
+	mux.Handle("GET /api/devices", admin(handler.ListDevices(conn)))
+	mux.Handle("POST /api/devices", admin(handler.CreateDevice(conn)))
+	mux.Handle("POST /api/devices/update", admin(handler.UpdateDevice(conn)))
+	mux.Handle("POST /api/devices/new-key", admin(handler.NewDeviceKey(conn)))
 
 	// Devices: key in "X-Device-Key".
 	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

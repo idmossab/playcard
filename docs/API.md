@@ -50,8 +50,8 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 10 | POST | `/api/cards/replace` | Cashier | ✅ defined |
 | 11 | GET | `/api/tv` | TV | ✅ defined |
 | 12 | POST | `/api/login` (+ `/api/logout`, `/api/me`) | Cashier / Admin | ✅ defined |
-| 13 | GET / PUT | `/api/settings` | Admin | ⏳ |
-| 14 | GET / POST | `/api/devices` | Admin | ⏳ |
+| 13 | GET / PUT | `/api/settings` | Admin | ✅ defined |
+| 14 | GET / POST | `/api/devices` (+ `/update`, `/new-key`) | Admin | ✅ defined |
 | 15 | POST | `/api/cards/block` | Admin | ✅ defined |
 | 16 | POST | `/api/corrections` | Admin | ⏳ |
 | 17 | GET | `/api/reports/day` | Admin | ⏳ |
@@ -939,6 +939,112 @@ No answer ever contains a password or a hash, and they are never written to the 
 200 { "ok": true }
 400 { "ok": false, "error": "bad_request" }
 401 { "ok": false, "error": "bad_credentials" }
+```
+
+---
+
+## Settings and devices
+
+All routes here: role `admin` only (`Authorization: Bearer <token>`).
+Missing token → `401 unauthorized`, other role → `403 forbidden`.
+
+### 13. GET `/api/settings` — read the settings
+
+```json
+200 { "ok": true, "settings": { "card_price": "20", "zone_1p_1h": "30", "hours_fri": "14:00-20:00", "...": "..." } }
+```
+All values are text.
+
+### 13. PUT `/api/settings` — change settings
+
+**Request:** one or more keys, values as **text**:
+```json
+{ "zone_1p_1h": "35", "hours_fri": "14:00-21:00" }
+```
+
+**Backend steps**
+1. Empty body → `400 bad_request`
+2. For each key (in alphabetical order):
+   - not already in the settings table → `400 unknown_setting` (with the `key`)
+   - `hours_...` keys: `"HH:MM-HH:MM"`, two valid times, opening before closing → else `400 bad_value`
+   - every other key: a whole number ≥ 0 → else `400 bad_value` (with the `key`)
+3. All keys are saved in **one transaction**: if one is bad, nothing is saved
+4. Return `200` with all the settings (same as GET)
+
+A new value is used at once by the next request (prices, hours, capacity…).
+
+**Responses**
+```json
+200 { "ok": true, "settings": { "...": "..." } }
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "unknown_setting", "key": "foo" }
+400 { "ok": false, "error": "bad_value", "key": "zone_1p_1h" }
+```
+
+### 14. GET `/api/devices` — list the devices
+
+The `api_key` is **never** shown here.
+```json
+200 { "ok": true, "devices": [ { "id": 1, "name": "machine-1", "kind": "machine", "price": 10, "active": true } ] }
+```
+`price` is `null` for devices without a price (doors, cashier, tv).
+
+### 14. POST `/api/devices` — add a device
+
+**Request**
+```json
+{ "name": "machine-9", "kind": "machine", "price": 10 }
+```
+
+**Backend steps**
+1. `name` empty → `400 bad_request`
+2. `kind` not `machine`, `zone_door`, `cinema_door`, `cashier` or `tv` → `400 bad_kind`
+3. `kind` is `machine` and `price` missing or ≤ 0 → `400 bad_price`
+4. `name` already used → `409 name_taken`
+5. `api_key` = 32 random bytes (crypto/rand), as hex. The device is `active`.
+6. Return `200` — **the only time the key is shown**: write it into the device now.
+
+**Responses**
+```json
+200 { "ok": true, "id": 13, "name": "machine-9", "api_key": "3f9a…(64 hex)" }
+400 { "ok": false, "error": "bad_request" }
+400 { "ok": false, "error": "bad_kind" }
+400 { "ok": false, "error": "bad_price" }
+409 { "ok": false, "error": "name_taken" }
+```
+
+### 14. POST `/api/devices/update` — change price or active
+
+**Request** (`price` and `active` are optional; what is not sent stays the same)
+```json
+{ "name": "machine-3", "price": 15, "active": false }
+```
+
+**Backend steps**
+1. Device not found → `404 unknown_device`
+2. A machine with a price ≤ 0 → `400 bad_price`
+3. Save. `active: false` → the device's key stops working at once (`401` on its next request).
+4. Return `200` with the device (no key)
+
+**Responses**
+```json
+200 { "ok": true, "id": 3, "name": "machine-3", "kind": "machine", "price": 15, "active": false }
+400 { "ok": false, "error": "bad_price" }
+404 { "ok": false, "error": "unknown_device" }
+```
+
+### 14. POST `/api/devices/new-key` — give a device a new key
+
+**Request**
+```json
+{ "name": "machine-3" }
+```
+A new random `api_key`; the old one stops working at once. Use it when a key was lost or seen by someone.
+
+**Responses**
+```json
+200 { "ok": true, "name": "machine-3", "api_key": "8c1d…(64 hex)" }
+404 { "ok": false, "error": "unknown_device" }
 ```
 
 ---
