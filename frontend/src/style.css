@@ -90,13 +90,6 @@ h1 {
   opacity: 0.85;
 }
 
-/* "Sorti / خرج" on one line inside a tile, to save height. */
-.kid-time .bilingual {
-  flex-direction: row;
-  justify-content: center;
-  gap: 0.4em;
-}
-
 /* Up to 12 children: 4 columns x 3 rows. */
 .tiles-large {
   grid-template-columns: repeat(4, 1fr);
@@ -193,13 +186,6 @@ h1 {
 .waiting-card.your-turn {
   background: #1565c0;
   font-weight: bold;
-}
-
-/* Bilingual: French on one line, Arabic under it. */
-.bilingual {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
 }
 
 .out-of-service {

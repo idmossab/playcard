@@ -4,10 +4,10 @@ import { apiWithToken, clearSession, loadSession, onLoggedOut, saveSession } fro
 
 // The 4 tabs of the cashier screen. The forms come in later steps.
 const TABS = [
-  { id: 'sell', label: 'Vendre / بيع' },
-  { id: 'topup', label: 'Recharger / شحن' },
-  { id: 'lookup', label: 'Chercher / قلب' },
-  { id: 'session', label: 'Session / الجلسة' },
+  { id: 'sell', label: 'Sell' },
+  { id: 'topup', label: 'Top up' },
+  { id: 'lookup', label: 'Search' },
+  { id: 'session', label: 'Session' },
 ]
 
 // Cashier is the /cashier page: the login form when nobody is logged in, else the layout.
@@ -61,27 +61,27 @@ function LoginForm({ onLogin }) {
       saveSession(session)
       onLogin(session)
     } else if (status === 0) {
-      setError('Serveur injoignable / السيرفر ما كيجاوبش')
+      setError('Cannot reach the server')
     } else {
-      setError('Identifiant ou mot de passe incorrect / المعلومات غالطة')
+      setError('Wrong username or password')
     }
   }
 
   return (
     <div className="login-page">
       <form className="login-box" onSubmit={login}>
-        <h1>Panda Land - Caisse / الكاشيير</h1>
+        <h1>Panda Land - Cashier</h1>
         <label>
-          Identifiant / السمية
+          Username
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
         </label>
         <label>
-          Mot de passe / كلمة السر
+          Password
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         {error !== '' && <p className="error">{error}</p>}
         <button type="submit" disabled={busy || username === '' || password === ''}>
-          Connexion / دخول
+          Log in
         </button>
       </form>
     </div>
@@ -120,9 +120,9 @@ function TopBar({ username, onLogout }) {
 
   return (
     <header className="cashier-top">
-      <span className="cashier-title">Panda Land - Caisse / الكاشيير</span>
+      <span className="cashier-title">Panda Land - Cashier</span>
       <span className="cashier-user">{username}</span>
-      <button onClick={logout}>Déconnexion / خروج</button>
+      <button onClick={logout}>Log out</button>
     </header>
   )
 }

@@ -60,7 +60,7 @@ function KidList({ kids }) {
   if (kids.length === 0) {
     return (
       <main className="kid-list empty">
-        <Bilingual fr="Aucun enfant" ar="ما كاين حتى دري" />
+        No children
       </main>
     )
   }
@@ -92,7 +92,7 @@ function KidTile({ kid }) {
       <div className="kid-number">{kid.card_number}</div>
       <div className="kid-name">{kid.name}</div>
       <div className="kid-time">
-        {kid.color === 'out' ? <Bilingual fr="Sorti" ar="خرج" /> : kid.minutes_left + ' min'}
+        {kid.color === 'out' ? 'Out' : kid.minutes_left + ' min'}
       </div>
       <div className="kid-ends">→ {kid.ends_at}</div>
     </div>
@@ -103,13 +103,11 @@ function KidTile({ kid }) {
 function WaitingList({ waiting }) {
   return (
     <aside className="waiting">
-      <h2>
-        <Bilingual fr="En attente" ar="كيتسناو" />
-      </h2>
+      <h2>Waiting</h2>
       {waiting.map((w) => (
         <div key={w.card_number} className={w.your_turn ? 'waiting-card your-turn' : 'waiting-card'}>
           <div className="waiting-number">{w.card_number}</div>
-          {w.your_turn && <Bilingual fr="C'est votre tour" ar="دابا دورك" />}
+          {w.your_turn && <div>Your turn</div>}
         </div>
       ))}
     </aside>
@@ -120,17 +118,7 @@ function WaitingList({ waiting }) {
 function OutOfService() {
   return (
     <div className="tv out-of-service">
-      <span>Hors service</span>
+      <span>Out of service</span>
     </div>
-  )
-}
-
-// Bilingual shows a text in French, with the Arabic under it.
-function Bilingual({ fr, ar }) {
-  return (
-    <span className="bilingual">
-      <span>{fr}</span>
-      <span dir="rtl">{ar}</span>
-    </span>
   )
 }
