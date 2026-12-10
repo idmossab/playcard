@@ -915,3 +915,136 @@ h1 {
   background: #d6d6d6;
   color: #777;
 }
+
+/* ---------- Admin page (/admin): uses the cashier layout ---------- */
+
+.settings-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 700px;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  border: 1px solid #ddd;
+  border-radius: 0.5rem;
+  padding: 0.8rem 1.2rem;
+}
+
+.settings-group legend {
+  font-weight: bold;
+  padding: 0 0.4rem;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.setting-row input,
+.price-edit input,
+.add-device input,
+.add-device select,
+.key-line input {
+  font: inherit;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #bbb;
+  border-radius: 0.4rem;
+}
+
+.setting-row input {
+  width: 10rem;
+}
+
+/* A changed value is yellow until it is saved; a refused value is red. */
+.setting-row input.changed {
+  background: #fff8c4;
+  border-color: #f0c000;
+}
+
+.setting-row input.bad {
+  background: #ffebee;
+  border: 2px solid #c62828;
+}
+
+.settings-buttons {
+  display: flex;
+  gap: 1rem;
+}
+
+.devices-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+}
+
+.price-edit {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.price-edit input {
+  width: 5rem;
+}
+
+.cashier button.toggle.on {
+  background: #2e7d32;
+}
+
+.cashier button.toggle.off {
+  background: #c62828;
+}
+
+.add-device {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.add-device h3 {
+  width: 100%;
+  margin: 0;
+}
+
+.add-device label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+/* The yellow box that shows a new device key once. */
+.key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+  border-radius: 0.5rem;
+  background: #fff3c4;
+  border: 2px solid #f0c000;
+}
+
+.key-line {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.key-line input {
+  flex: 1;
+  font-family: monospace;
+}
+
+.devices-notes {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  background: #fff;
+}

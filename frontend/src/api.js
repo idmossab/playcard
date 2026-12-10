@@ -16,6 +16,15 @@ export async function apiPost(path, body, headers = {}) {
   })
 }
 
+// apiPut sends body as JSON with PUT, e.g. apiPut('/api/settings', { zone_1p_1h: '35' }).
+export async function apiPut(path, body, headers = {}) {
+  return callBackend(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+}
+
 // callBackend does the real fetch and reads the JSON answer.
 async function callBackend(path, options) {
   let response

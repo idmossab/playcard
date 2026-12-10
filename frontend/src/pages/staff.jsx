@@ -1,0 +1,86 @@
+// Pieces shared by the staff pages (Cashier and Admin): login form, top bar, tabs.
+
+import { useState } from 'react'
+import { apiPost } from '../api.js'
+import { apiWithToken, clearSession, saveSession } from '../auth.js'
+
+// LoginForm asks for the username and password, and calls onLogin with the new session.
+// mayUse(role) says if this role may use the page; if not, refusedText is shown and nothing is saved.
+export function LoginForm({ title, mayUse, refusedText, onLogin }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // login runs when the form is sent (button or Enter key).
+  async function login(event) {
+    event.preventDefault() // stay on this page: do not let the browser send the form itself
+    setBusy(true)
+    setError('')
+    const { status, data } = await apiPost('/api/login', { username, password })
+    setBusy(false)
+
+    if (status === 200 && mayUse(data.role)) {
+      const session = { token: data.token, username: data.username, role: data.role, expires_at: data.expires_at }
+      saveSession(session)
+      onLogin(session)
+    } else if (status === 200) {
+      setError(refusedText)
+    } else if (status === 0) {
+      setError('Cannot reach the server')
+    } else {
+      setError('Wrong username or password')
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <form className="login-box" onSubmit={login}>
+        <h1>{title}</h1>
+        <label>
+          Username
+          <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+        </label>
+        <label>
+          Password
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {error !== '' && <p className="error">{error}</p>}
+        <button type="submit" disabled={busy || username === '' || password === ''}>
+          Log in
+        </button>
+      </form>
+    </div>
+  )
+}
+
+// TopBar shows the title, who is logged in, and the logout button.
+export function TopBar({ title, username, onLogout }) {
+  // logout ends the session on the server, then here, even if the server call fails.
+  async function logout() {
+    await apiWithToken('POST', '/api/logout')
+    clearSession()
+    onLogout()
+  }
+
+  return (
+    <header className="cashier-top">
+      <span className="cashier-title">{title}</span>
+      <span className="cashier-user">{username}</span>
+      <button onClick={logout}>Log out</button>
+    </header>
+  )
+}
+
+// Tabs shows one button per tab; the open one is highlighted.
+export function Tabs({ tabs, current, onChoose }) {
+  return (
+    <nav className="tabs">
+      {tabs.map((t) => (
+        <button key={t.id} className={t.id === current ? 'tab active' : 'tab'} onClick={() => onChoose(t.id)}>
+          {t.label}
+        </button>
+      ))}
+    </nav>
+  )
+}

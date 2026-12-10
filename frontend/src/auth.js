@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './api.js'
+import { apiGet, apiPost, apiPut } from './api.js'
 
 // The staff session is kept in the browser's localStorage, under this name,
 // so it is still there after a page refresh.
@@ -37,7 +37,7 @@ export function onLoggedOut(fn) {
 }
 
 // apiWithToken calls the backend like apiGet / apiPost, with "Authorization: Bearer <token>".
-// method is 'GET' or 'POST'. On 401 it clears the session and calls the onLoggedOut function.
+// method is 'GET', 'POST' or 'PUT'. On 401 it clears the session and calls the onLoggedOut function.
 export async function apiWithToken(method, path, body) {
   const session = loadSession()
   const headers = { Authorization: 'Bearer ' + (session ? session.token : '') }
@@ -45,6 +45,8 @@ export async function apiWithToken(method, path, body) {
   let answer
   if (method === 'GET') {
     answer = await apiGet(path, headers)
+  } else if (method === 'PUT') {
+    answer = await apiPut(path, body, headers)
   } else {
     answer = await apiPost(path, body, headers)
   }
