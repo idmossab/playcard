@@ -96,7 +96,7 @@ func saveReplacement(tx *sql.Tx, userID int64, oldCard store.Card, r Replacement
 	if err != nil {
 		return 0, err
 	}
-	if err := store.BlockCard(tx, oldCard.ID); err != nil {
+	if err := store.SetCardStatus(tx, oldCard.ID, "blocked"); err != nil {
 		return 0, err
 	}
 	newCardID, err := copyCard(tx, oldCard, r.NewCardUID, r.NewNumber)

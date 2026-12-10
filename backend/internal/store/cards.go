@@ -36,8 +36,8 @@ func ChildNamesTx(tx *sql.Tx, cardID int64) ([]string, error) {
 	return names, rows.Err()
 }
 
-// BlockCard sets the card's status to "blocked".
-func BlockCard(tx *sql.Tx, cardID int64) error {
-	_, err := tx.Exec(`UPDATE cards SET status = 'blocked' WHERE id = ?`, cardID)
+// SetCardStatus sets the card's status: "active" or "blocked".
+func SetCardStatus(tx *sql.Tx, cardID int64, status string) error {
+	_, err := tx.Exec(`UPDATE cards SET status = ? WHERE id = ?`, status, cardID)
 	return err
 }

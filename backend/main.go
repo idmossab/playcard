@@ -42,6 +42,14 @@ func main() {
 	mux.Handle("POST /api/cards/lookup", cashier(handler.LookupCards(conn)))
 	mux.Handle("POST /api/topups", cashier(handler.TopUp(conn)))
 	mux.Handle("POST /api/extensions", cashier(handler.ExtendSession(conn)))
+	mux.Handle("POST /api/zone/close-session", cashier(handler.CloseSession(conn)))
+
+	// Admin only: staff token, role admin.
+	admin := func(h http.Handler) http.Handler {
+		return middleware.StaffAuth(tokenStore, middleware.RequireRole(h, "admin"))
+	}
+	mux.Handle("POST /api/cards/block", admin(handler.CardStatus(conn, "blocked")))
+	mux.Handle("POST /api/cards/unblock", admin(handler.CardStatus(conn, "active")))
 
 	// Devices: key in "X-Device-Key".
 	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -110,6 +110,12 @@ func SetKidState(tx *sql.Tx, sessionID, childID int64, state string) error {
 	return err
 }
 
+// SetAllKidsOut sets every child of the session to "out".
+func SetAllKidsOut(tx *sql.Tx, sessionID int64) error {
+	_, err := tx.Exec(`UPDATE session_kids SET state = 'out' WHERE session_id = ?`, sessionID)
+	return err
+}
+
 // FinishSession sets the session status to "finished".
 func FinishSession(tx *sql.Tx, sessionID int64) error {
 	_, err := tx.Exec(`UPDATE sessions SET status = 'finished' WHERE id = ?`, sessionID)

@@ -18,12 +18,13 @@ type Card struct {
 	LastTransactions []Transaction
 }
 
-// Transaction is one ledger row, with the name of the device that made it.
+// Transaction is one ledger row, with the name of the device or staff member that made it.
 type Transaction struct {
 	Points     int64
 	MoneyMAD   int64
 	Type       string
-	DeviceName string // empty when the row was made by a user, not a device
+	DeviceName string // empty when the row was made by a staff member
+	StaffName  string // empty when the row was made by a device
 	CreatedAt  string
 }
 
@@ -87,9 +88,10 @@ func ChildNames(conn *sql.DB, cardID int64) ([]string, error) {
 // LastTransactions returns the card's newest ledger rows, newest first.
 func LastTransactions(conn *sql.DB, cardID int64, limit int) ([]Transaction, error) {
 	rows, err := conn.Query(`
-		SELECT l.points, l.money_mad, l.type, COALESCE(d.name, ''), l.created_at
+		SELECT l.points, l.money_mad, l.type, COALESCE(d.name, ''), COALESCE(u.username, ''), l.created_at
 		FROM ledger l
 		LEFT JOIN devices d ON d.id = l.device_id
+		LEFT JOIN users u   ON u.id = l.user_id
 		WHERE l.card_id = ?
 		ORDER BY l.id DESC
 		LIMIT ?`, cardID, limit)
@@ -101,7 +103,7 @@ func LastTransactions(conn *sql.DB, cardID int64, limit int) ([]Transaction, err
 	list := []Transaction{}
 	for rows.Next() {
 		var t Transaction
-		if err := rows.Scan(&t.Points, &t.MoneyMAD, &t.Type, &t.DeviceName, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.Points, &t.MoneyMAD, &t.Type, &t.DeviceName, &t.StaffName, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, t)

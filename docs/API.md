@@ -57,6 +57,7 @@ All devices talk to the backend over **HTTP + JSON** on the local Wi-Fi.
 | 17 | GET | `/api/reports/day` | Admin | ⏳ |
 | 18 | PUT | `/api/cards` | Cashier | ✅ defined |
 | 19 | POST | `/api/cards/unblock` | Admin | ✅ defined |
+| 20 | POST | `/api/zone/close-session` | Cashier / Admin | ✅ defined |
 
 ---
 
@@ -545,7 +546,8 @@ This endpoint only reads: no `request_id`, nothing is written.
       "balance": 40,
       "first_topup_done": true,
       "last_transactions": [
-        { "points": -10, "money_mad": 0, "type": "machine", "device_name": "machine-1", "created_at": "2026-12-10 18:37:50" }
+        { "points": 20, "money_mad": 20, "type": "topup", "device_name": "", "staff_name": "admin", "created_at": "2026-12-10 18:40:02" },
+        { "points": -10, "money_mad": 0, "type": "machine", "device_name": "machine-1", "staff_name": "", "created_at": "2026-12-10 18:37:50" }
       ]
     }
   ]
@@ -558,7 +560,8 @@ This endpoint only reads: no `request_id`, nothing is written.
 - `parent_phone` is `null` when no phone was given.
 - `balance` = sum of all the card's ledger points.
 - `first_topup_done` = the card has at least one `topup` row.
-- `last_transactions` = the last 10 ledger rows, newest first. `device_name` is `""` when a staff user (not a device) made the row (card sale, top-up, bonus, extension, transfer).
+- `last_transactions` = the last 10 ledger rows, newest first. Each row says who made it: `device_name` (e.g. `machine-1`, `zone-door`) **or** `staff_name`
+  (the staff username, e.g. `admin`, for card sale, top-up, bonus, extension, transfer). The other one is `""`.
 
 ### 8. POST `/api/topups` — top up a card
 
@@ -729,34 +732,84 @@ All ledger rows carry `user_id` = the logged-in staff member (`device_id` is emp
 
 ### 15. POST `/api/cards/block` — block a card
 
-**Who:** Admin only
+**Who:** logged-in staff with role `admin` only (`Authorization: Bearer <token>`)
 
 **Request**
 ```json
-{ "number": 37, "reason": "stolen" }
+{ "number": 37 }
 ```
+Uses the printed card **number** (read on the card or the TV), not the uid.
 
-**Rules:** status → `blocked`. Points stay on the card.
+**Backend steps**
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `admin` → `403 forbidden`
+3. `number` ≤ 0 → `400 bad_request`
+4. Card not found → `404 unknown_card`
+5. Already blocked → `200`, nothing to do
+6. Status → `blocked`. The points stay on the card. Nothing is written to the ledger.
+   A blocked card that is in the zone can still exit (endpoint 4).
 
-**Response**
+**Responses**
 ```json
-200 { "ok": true }
+200 { "ok": true, "number": 37, "status": "blocked" }
+400 { "ok": false, "error": "bad_request" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
+404 { "ok": false, "error": "unknown_card" }
 ```
 
 ### 19. POST `/api/cards/unblock` — unblock a card
 
-**Who:** Admin only
+**Who:** logged-in staff with role `admin` only (`Authorization: Bearer <token>`)
 
 **Request**
 ```json
 { "number": 37 }
 ```
 
-**Rules:** status → `active`. The points work again.
+**Backend steps:** the same as block (15), the other way: already active → `200`, nothing to do;
+else status → `active`. The points work again. Nothing is written to the ledger.
 
-**Response**
+**Responses**
 ```json
-200 { "ok": true }
+200 { "ok": true, "number": 37, "status": "active" }
+400 { "ok": false, "error": "bad_request" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
+404 { "ok": false, "error": "unknown_card" }
+```
+
+### 20. POST `/api/zone/close-session` — close a zone session by hand
+
+**Who:** logged-in staff with role `cashier` or `admin` (`Authorization: Bearer <token>`)
+**What:** a child left without tapping out, or a parent left the waiting list.
+
+**Request**
+```json
+{ "number": 1 }
+```
+Uses the printed card **number** (read on the TV), not the uid.
+
+**Backend steps**
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
+3. `number` ≤ 0 → `400 bad_request`
+4. Card not found → `404 unknown_card`
+5. No `waiting` or `active` session → `409 no_open_session`
+6. Every child of the session → `out`, the session → `finished`
+7. No refund, nothing written to the ledger
+8. Return `200` with the status the session had (`active` or `waiting`)
+
+Steps 4 to 6 run in one SQL transaction.
+
+**Responses**
+```json
+200 { "ok": true, "number": 1, "closed": "active" }
+400 { "ok": false, "error": "bad_request" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
+404 { "ok": false, "error": "unknown_card" }
+409 { "ok": false, "error": "no_open_session" }
 ```
 
 ---
