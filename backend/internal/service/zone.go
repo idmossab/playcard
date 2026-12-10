@@ -37,33 +37,89 @@ type ZonePackage struct {
 	Reason  string // "" when allowed, else "after_closing" or "not_enough_points"
 }
 
-// ZoneCard reads a card for the zone tablet and says which packages it can buy now.
+// WaitingInfo describes a card that is on the waiting list.
+type WaitingInfo struct {
+	Position int    // 1 = first
+	YourTurn bool   // first in line and enough free places
+	Package  string // the package chosen when it started waiting
+}
+
+// ZoneCardInfo is what the zone tablet shows after a tap.
+type ZoneCardInfo struct {
+	Card         store.Card
+	Packages     []ZonePackage
+	Waiting      *WaitingInfo // nil when the card is not waiting
+	ZoneFull     bool         // only for a card with no session: no room for its children now
+	WaitingCount int          // only for a card with no session: cards already waiting
+}
+
+// ZoneCard reads a card for the zone tablet and says which packages it can buy now,
+// and where it stands with the waiting list.
 // It only reads. now is a parameter so the rules can be tested with a fixed time.
-func ZoneCard(conn *sql.DB, kind, cardUID string, now time.Time) (store.Card, []ZonePackage, error) {
+func ZoneCard(conn *sql.DB, kind, cardUID string, now time.Time) (ZoneCardInfo, error) {
 	if kind != "zone_door" {
-		return store.Card{}, nil, ErrNotZoneDoor
+		return ZoneCardInfo{}, ErrNotZoneDoor
 	}
 	if cardUID == "" {
-		return store.Card{}, nil, ErrBadRequest
+		return ZoneCardInfo{}, ErrBadRequest
 	}
 
 	card, err := findZoneCard(conn, cardUID)
 	if err != nil {
-		return store.Card{}, nil, err
+		return ZoneCardInfo{}, err
 	}
-
 	settings, err := store.AllSettings(conn)
 	if err != nil {
-		return store.Card{}, nil, err
+		return ZoneCardInfo{}, err
 	}
-	packages, err := zonePackages(now, settings, card.Type, card.Balance)
+
+	info := ZoneCardInfo{Card: card}
+	if err := addWaitingInfo(conn, settings, &info); err != nil {
+		return ZoneCardInfo{}, err
+	}
+	info.Packages, err = zonePackages(now, settings, card.Type, card.Balance)
 	if err != nil {
-		return store.Card{}, nil, err
+		return ZoneCardInfo{}, err
 	}
-	return card, packages, nil
+	return info, nil
 }
 
-// findZoneCard applies rules 3 to 5 and returns the card with its children.
+// addWaitingInfo refuses a card that is already inside, and fills the waiting list info.
+func addWaitingInfo(conn *sql.DB, settings map[string]string, info *ZoneCardInfo) error {
+	// The session functions work inside a transaction. We only read: no commit.
+	tx, err := conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	session, open, err := store.OpenSession(tx, info.Card.ID)
+	if err != nil {
+		return err
+	}
+	if open && session.Status == "active" {
+		return ErrSessionAlreadyOpen
+	}
+
+	waiting, freePlaces, err := zoneQueue(tx, settings)
+	if err != nil {
+		return err
+	}
+	if open {
+		position := positionIn(waiting, session.ID)
+		info.Waiting = &WaitingInfo{
+			Position: position,
+			YourTurn: isYourTurn(position, freePlaces, info.Card.Type),
+			Package:  session.Package,
+		}
+		return nil
+	}
+	info.ZoneFull = freePlaces < info.Card.Type
+	info.WaitingCount = len(waiting)
+	return nil
+}
+
+// findZoneCard applies rules 3 and 4 and returns the card with its children.
 func findZoneCard(conn *sql.DB, cardUID string) (store.Card, error) {
 	cards, err := store.FindCardsByUID(conn, cardUID)
 	if err != nil {
@@ -75,14 +131,6 @@ func findZoneCard(conn *sql.DB, cardUID string) (store.Card, error) {
 	card := cards[0]
 	if card.Status == "blocked" {
 		return store.Card{}, ErrCardBlocked
-	}
-
-	open, err := store.HasOpenSession(conn, card.ID)
-	if err != nil {
-		return store.Card{}, err
-	}
-	if open {
-		return store.Card{}, ErrSessionAlreadyOpen
 	}
 
 	card.Children, err = store.ChildNames(conn, card.ID)

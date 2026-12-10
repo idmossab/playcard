@@ -12,32 +12,59 @@ func CardTypeByID(tx *sql.Tx, cardID int64) (int64, error) {
 	return t, err
 }
 
-// OpenSession returns the card's "waiting" or "active" session, if there is one.
-// endsAt is in UTC, "YYYY-MM-DD HH:MM:SS".
-func OpenSession(tx *sql.Tx, cardID int64) (sessionID int64, endsAt string, found bool, err error) {
-	err = tx.QueryRow(
-		`SELECT id, COALESCE(ends_at, '') FROM sessions
-		 WHERE card_id = ? AND status IN ('waiting', 'active')
-		 ORDER BY id DESC LIMIT 1`, cardID,
-	).Scan(&sessionID, &endsAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", false, nil
-	}
-	return sessionID, endsAt, err == nil, err
+// Session is one zone session.
+type Session struct {
+	ID      int64
+	Status  string // "waiting", "active" or "finished"
+	Package string // "1h", "2h" or "3h"
+	EndsAt  string // UTC "YYYY-MM-DD HH:MM:SS", "" while waiting
 }
 
-// ActiveSession returns the card's "active" session, if there is one.
-// endsAt is in UTC, "YYYY-MM-DD HH:MM:SS".
-func ActiveSession(tx *sql.Tx, cardID int64) (sessionID int64, endsAt string, found bool, err error) {
+// OpenSession returns the card's "waiting" or "active" session, if there is one.
+func OpenSession(tx *sql.Tx, cardID int64) (s Session, found bool, err error) {
 	err = tx.QueryRow(
-		`SELECT id, ends_at FROM sessions
-		 WHERE card_id = ? AND status = 'active'
+		`SELECT id, status, package, COALESCE(ends_at, '') FROM sessions
+		 WHERE card_id = ? AND status IN ('waiting', 'active')
 		 ORDER BY id DESC LIMIT 1`, cardID,
-	).Scan(&sessionID, &endsAt)
+	).Scan(&s.ID, &s.Status, &s.Package, &s.EndsAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", false, nil
+		return Session{}, false, nil
 	}
-	return sessionID, endsAt, err == nil, err
+	return s, err == nil, err
+}
+
+// WaitingSessionIDs returns the waiting list: the "waiting" sessions, first one first.
+func WaitingSessionIDs(tx *sql.Tx) ([]int64, error) {
+	rows, err := tx.Query(`SELECT id FROM sessions WHERE status = 'waiting' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// InsertWaitingSession puts the card on the waiting list. No times yet.
+func InsertWaitingSession(tx *sql.Tx, cardID int64, pkg string) error {
+	_, err := tx.Exec(`INSERT INTO sessions (card_id, package, status) VALUES (?, ?, 'waiting')`, cardID, pkg)
+	return err
+}
+
+// ActivateSession turns a "waiting" session into an "active" one. Times are UTC text.
+func ActivateSession(tx *sql.Tx, sessionID int64, startedAt, endsAt string) error {
+	_, err := tx.Exec(
+		`UPDATE sessions SET status = 'active', started_at = ?, ends_at = ? WHERE id = ?`,
+		startedAt, endsAt, sessionID,
+	)
+	return err
 }
 
 // SessionKid is one child in a session, with their state ("inside", "temp_out" or "out").

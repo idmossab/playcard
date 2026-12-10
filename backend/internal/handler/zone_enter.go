@@ -30,10 +30,14 @@ func ZoneEnter(conn *sql.DB) http.HandlerFunc {
 
 		entry, err := service.ZoneEnter(r.Context(), conn, d.ID, d.Kind, body.CardUID, body.Package, body.RequestID, time.Now())
 		switch {
+		case err == nil && entry.Status == "waiting":
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "waiting", "position": entry.Position})
 		case err == nil:
 			writeJSON(w, http.StatusOK, map[string]any{
-				"ok": true, "session_id": entry.SessionID, "ends_at": entry.EndsAt, "balance": entry.Balance,
+				"ok": true, "status": entry.Status, "session_id": entry.SessionID, "ends_at": entry.EndsAt, "balance": entry.Balance,
 			})
+		case errors.Is(err, service.ErrNotYourTurn):
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "position": entry.Position})
 		case errors.Is(err, service.ErrNotZoneDoor), errors.Is(err, service.ErrCardBlocked):
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest), errors.Is(err, service.ErrBadPackage):
@@ -43,7 +47,7 @@ func ZoneEnter(conn *sql.DB) http.HandlerFunc {
 		case errors.Is(err, service.ErrNotEnoughPoints):
 			writeJSON(w, http.StatusPaymentRequired, map[string]any{"ok": false, "error": err.Error(), "balance": entry.Balance})
 		case errors.Is(err, service.ErrSessionAlreadyOpen), errors.Is(err, service.ErrHallClosed),
-			errors.Is(err, service.ErrAfterClosing), errors.Is(err, service.ErrZoneFull):
+			errors.Is(err, service.ErrAfterClosing):
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error()})
 		default:
 			log.Println("zone enter:", err)

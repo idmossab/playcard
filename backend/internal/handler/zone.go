@@ -27,14 +27,10 @@ func ZoneCard(conn *sql.DB) http.HandlerFunc {
 		// A bad body leaves the field empty, so the service answers bad_request.
 		json.NewDecoder(r.Body).Decode(&body)
 
-		card, packages, err := service.ZoneCard(conn, d.Kind, body.CardUID, time.Now())
+		info, err := service.ZoneCard(conn, d.Kind, body.CardUID, time.Now())
 		switch {
 		case err == nil:
-			writeJSON(w, http.StatusOK, map[string]any{
-				"ok":       true,
-				"card":     zoneCardJSON(card),
-				"packages": zonePackagesJSON(packages),
-			})
+			writeJSON(w, http.StatusOK, zoneCardAnswer(info))
 		case errors.Is(err, service.ErrNotZoneDoor), errors.Is(err, service.ErrCardBlocked):
 			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest):
@@ -48,6 +44,27 @@ func ZoneCard(conn *sql.DB) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "server_error"})
 		}
 	}
+}
+
+// zoneCardAnswer builds the 200 answer. A waiting card gets "waiting";
+// a card with no session gets "zone_full" and "waiting_count".
+func zoneCardAnswer(info service.ZoneCardInfo) map[string]any {
+	answer := map[string]any{
+		"ok":       true,
+		"card":     zoneCardJSON(info.Card),
+		"packages": zonePackagesJSON(info.Packages),
+	}
+	if info.Waiting != nil {
+		answer["waiting"] = map[string]any{
+			"position":  info.Waiting.Position,
+			"your_turn": info.Waiting.YourTurn,
+			"package":   info.Waiting.Package,
+		}
+	} else {
+		answer["zone_full"] = info.ZoneFull
+		answer["waiting_count"] = info.WaitingCount
+	}
+	return answer
 }
 
 // zoneCardJSON is the short card info the zone tablet shows.

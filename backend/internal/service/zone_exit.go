@@ -57,7 +57,16 @@ func ZoneExit(ctx context.Context, conn *sql.DB, kind, cardUID string, names []s
 
 // exitZone applies rules 4 to 8 inside tx.
 func exitZone(tx *sql.Tx, cardUID string, names []string, action string, now time.Time) (ZoneExitResult, error) {
-	sessionID, endsAt, err := findActiveSession(tx, cardUID)
+	session, err := findOpenSession(tx, cardUID)
+	if err != nil {
+		return ZoneExitResult{}, err
+	}
+	if session.Status == "waiting" {
+		return leaveWaitingList(tx, session.ID, action)
+	}
+
+	sessionID := session.ID
+	endsAt, err := time.ParseInLocation(sqliteTimeFormat, session.EndsAt, time.UTC)
 	if err != nil {
 		return ZoneExitResult{}, err
 	}
@@ -95,26 +104,37 @@ func exitZone(tx *sql.Tx, cardUID string, names []string, action string, now tim
 	return ZoneExitResult{SessionStatus: status, Kids: kids}, nil
 }
 
-// findActiveSession returns the card's active session id and its end time.
+// findOpenSession returns the card's "active" or "waiting" session.
 // A blocked card can still exit, so the status of the card is not checked.
-func findActiveSession(tx *sql.Tx, cardUID string) (int64, time.Time, error) {
+func findOpenSession(tx *sql.Tx, cardUID string) (store.Session, error) {
 	cardID, _, found, err := store.CardByUID(tx, cardUID)
 	if err != nil {
-		return 0, time.Time{}, err
+		return store.Session{}, err
 	}
 	if !found {
-		return 0, time.Time{}, ErrUnknownCard
+		return store.Session{}, ErrUnknownCard
 	}
 
-	sessionID, endsAtText, open, err := store.ActiveSession(tx, cardID)
+	session, open, err := store.OpenSession(tx, cardID)
 	if err != nil {
-		return 0, time.Time{}, err
+		return store.Session{}, err
 	}
 	if !open {
-		return 0, time.Time{}, ErrNoOpenSession
+		return store.Session{}, ErrNoOpenSession
 	}
-	endsAt, err := time.ParseInLocation(sqliteTimeFormat, endsAtText, time.UTC)
-	return sessionID, endsAt, err
+	return session, nil
+}
+
+// leaveWaitingList cancels a waiting session with "final". The children
+// never went in, so any other action means there is no open session.
+func leaveWaitingList(tx *sql.Tx, sessionID int64, action string) (ZoneExitResult, error) {
+	if action != "final" {
+		return ZoneExitResult{}, ErrNoOpenSession
+	}
+	if err := store.FinishSession(tx, sessionID); err != nil {
+		return ZoneExitResult{}, err
+	}
+	return ZoneExitResult{SessionStatus: "finished", Kids: []store.SessionKid{}}, nil
 }
 
 // findKid returns the position of the child with this name in kids, or -1.

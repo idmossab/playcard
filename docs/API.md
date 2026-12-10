@@ -107,7 +107,8 @@ X-Device-Key: <zone-door api_key>
 3. `card_uid` empty → `400 bad_request`
 4. Card not found → `404 unknown_card`
 5. Card blocked → `403 card_blocked`
-6. Card already has a session `waiting` or `active` → `409 session_already_open`
+6. Card already has an `active` session → `409 session_already_open`
+   (a card with a `waiting` session gets `200` with `"waiting"`, see below)
 7. Hall closed now (before opening or from closing time, settings `hours_mon` … `hours_sun`,
    e.g. `"10:00-20:00"`, local time Africa/Casablanca) → `409 hall_closed`
 8. Build the 3 packages with the price for the card type
@@ -129,7 +130,9 @@ Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h 
     { "package": "1h", "price": 50,  "allowed": true,  "reason": "" },
     { "package": "2h", "price": 90,  "allowed": false, "reason": "not_enough_points" },
     { "package": "3h", "price": 120, "allowed": false, "reason": "not_enough_points" }
-  ]
+  ],
+  "zone_full": false,
+  "waiting_count": 0
 }
 400 { "ok": false, "error": "bad_request" }
 403 { "ok": false, "error": "not_a_zone_door" }
@@ -138,9 +141,17 @@ Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h 
 409 { "ok": false, "error": "session_already_open" }
 409 { "ok": false, "error": "hall_closed" }
 ```
+The end of the `200` answer depends on the card:
+- **no session:** `"zone_full"` (no room now for all the card's children) and `"waiting_count"` (cards already waiting).
+  If either is not empty/false, choosing a package puts the card on the waiting list.
+- **waiting session:** instead of those two fields,
+  `"waiting": { "position": 1, "your_turn": true, "package": "2h" }`
+  (`your_turn` = first in line and enough free places; `package` = the one chosen when it started waiting).
 
 **Tablet after the answer**
 - `200` → show the card and the packages; only `allowed: true` packages can be chosen
+- `200` with `zone_full: true` or `waiting_count > 0` → warn the parent: they will wait
+- `200` with `waiting` → show the position; if `your_turn`, let them enter
 - anything else → show the error
 
 ---
@@ -149,7 +160,12 @@ Example: 18:30, the hall closes at 20:00 → 1h allowed (ends 19:30), 2h and 3h 
 
 **Who:** Zone tablet (device of kind `zone_door`)
 **What:** the parent picks a package; the children enter the play zone and the points are taken.
-No waiting list yet: if the zone is full, the entry is refused.
+If the zone is full, or other cards are already waiting, the card goes on the **waiting list** instead.
+
+**Waiting list rule (strict order):** the waiting list is the sessions with status `waiting`, oldest first.
+A card can enter only if it is **first** in the list **and** there are enough free places for its type
+(free places = `zone_capacity` − children `inside` or `temp_out` in `active` sessions; type 1 needs 1, type 2 needs 2).
+Nobody can skip the first one. The waiting card's parent taps again when there is room.
 
 **Request**
 ```
@@ -168,23 +184,40 @@ X-Device-Key: <zone-door api_key>
 5. `request_id` already used → `200` with the card's open session and current balance, charge nothing
 6. Card not found → `404 unknown_card`
 7. Card blocked → `403 card_blocked`
-8. Card already has a session `waiting` or `active` → `409 session_already_open`
+8. Card already has an `active` session → `409 session_already_open`
+
+**A. The card has no session**
+
 9. Hall closed now → `409 hall_closed`
 10. The chosen package is not allowed (same rules as endpoint 2):
     - ends after closing time → `409 after_closing`
     - balance < price → `402 not_enough_points`
-11. Capacity: children with state `inside` or `temp_out` in `active` sessions + places needed
-    (card type: 1 or 2) > `zone_capacity` → `409 zone_full`
-12. Create the session: status `active`, `started_at` = now, `ends_at` = now + package hours (both UTC, `YYYY-MM-DD HH:MM:SS`)
-13. One `session_kids` row per child of the card, state `inside`
-14. Add a transaction: `-price`, type `zone`, made by the zone door
-15. Return `200`
+11. Not its turn (zone full for its type, **or** the waiting list is not empty) →
+    create a session with status `waiting` and the chosen package (no times, no children, no points taken)
+    → `200 { "status": "waiting", "position": N }`
+12. Otherwise → **enter** (see below)
 
-Steps 5 to 14 run in one SQL transaction.
+**B. The card already has a `waiting` session**
+
+9. Not first in the list, or not enough free places → `409 not_your_turn` (with its `position`)
+10. Use the package saved in the waiting session (the `package` in the request is ignored), and check again:
+    hall closed → `409 hall_closed`, ends after closing → `409 after_closing`, balance < price → `402 not_enough_points`.
+    The session stays `waiting`.
+11. Otherwise → **enter** (see below)
+
+**Enter**
+- The session becomes `active` (new row, or the waiting row is updated):
+  `started_at` = now, `ends_at` = now + package hours (both UTC, `YYYY-MM-DD HH:MM:SS`)
+- One `session_kids` row per child of the card, state `inside`
+- Add a transaction: `-price`, type `zone`, made by the zone door, with the `request_id`
+- Return `200 { "status": "active", ... }`
+
+Steps 5 to the end run in one SQL transaction.
 
 **Responses**
 ```json
-200 { "ok": true, "session_id": 12, "ends_at": "20:00", "balance": 50 }
+200 { "ok": true, "status": "active", "session_id": 12, "ends_at": "20:00", "balance": 50 }
+200 { "ok": true, "status": "waiting", "position": 2 }
 400 { "ok": false, "error": "bad_request" }
 400 { "ok": false, "error": "bad_package" }
 402 { "ok": false, "error": "not_enough_points", "balance": 5 }
@@ -194,13 +227,17 @@ Steps 5 to 14 run in one SQL transaction.
 409 { "ok": false, "error": "session_already_open" }
 409 { "ok": false, "error": "hall_closed" }
 409 { "ok": false, "error": "after_closing" }
-409 { "ok": false, "error": "zone_full" }
+409 { "ok": false, "error": "not_your_turn", "position": 2 }
 ```
 `ends_at` is shown as `HH:MM` in Casablanca time.
-With a repeated `request_id`, if the session is already finished, `session_id` is `0` and `ends_at` is `""`.
+With a repeated `request_id`, if the session is already finished, `status` is `"finished"`, `session_id` is `0` and `ends_at` is `""`.
+Joining the waiting list takes no points, so it writes no ledger row and does not record the `request_id`:
+sending the same request again gives `409 not_your_turn` (or enters, if it is now the card's turn).
 
 **Tablet after the answer**
-- `200` → show "welcome" and the end time; open the door
+- `200` `active` → show "welcome" and the end time; open the door
+- `200` `waiting` → show the position; the door stays closed
+- `409 not_your_turn` → show the position; the door stays closed
 - anything else → show the error, the door stays closed
 
 ---
@@ -230,9 +267,13 @@ X-Device-Key: <zone-door api_key>
 3. `card_uid` empty or `children` empty → `400 bad_request`
 4. `action` is not `temp`, `back` or `final` → `400 bad_action`
 5. Card not found → `404 unknown_card` (a blocked card **can** still exit)
-6. Card has no `active` session → `409 no_open_session`
-7. A name in `children` is not a child of this session → `400 child_not_in_session`
-8. Change each child's state:
+6. Card has no `active` or `waiting` session → `409 no_open_session`
+7. Card has a `waiting` session (on the waiting list, never went in):
+   - action `final` → the session is cancelled (status `finished`)
+     → `200 { "ok": true, "session_status": "finished", "children": [] }`
+   - any other action → `409 no_open_session`
+8. A name in `children` is not a child of this session → `400 child_not_in_session`
+9. Change each child's state:
 
    | action | from | to |
    |---|---|---|
@@ -242,10 +283,11 @@ X-Device-Key: <zone-door api_key>
 
    Any other change → `409 bad_state` (with the child's name and state).
    If one child fails, nothing is changed.
-9. Every child of the session is `out` → session status `finished`
-10. Return `200` with **all** the children of the session
+10. Every child of the session is `out` → session status `finished`
+11. Return `200` with **all** the children of the session
 
-Steps 5 to 9 run in one SQL transaction.
+Steps 5 to 10 run in one SQL transaction.
+When children leave, the waiting list does not move by itself: the next card's parent taps again (endpoint 3).
 
 **Responses**
 ```json

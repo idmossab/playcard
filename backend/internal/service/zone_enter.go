@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
 	"time"
 
 	"panda-land/internal/store"
@@ -13,7 +12,6 @@ import (
 var (
 	ErrBadPackage   = errors.New("bad_package")
 	ErrAfterClosing = errors.New("after_closing")
-	ErrZoneFull     = errors.New("zone_full")
 )
 
 // sqliteTimeFormat is the format of SQLite's datetime('now'). We store times in UTC.
@@ -21,13 +19,27 @@ const sqliteTimeFormat = "2006-01-02 15:04:05"
 
 // ZoneEntry is the answer to a zone entry.
 type ZoneEntry struct {
+	Status    string // "active" (inside now) or "waiting" (on the waiting list)
 	SessionID int64
 	EndsAt    string // "HH:MM" in Casablanca time
 	Balance   int64
+	Position  int // place in the waiting list (1 = first)
 }
 
-// ZoneEnter opens an active zone session for a card and charges the package.
+// zoneVisit groups what we know about the card that wants to enter.
+type zoneVisit struct {
+	DeviceID  int64
+	CardID    int64
+	CardType  int64
+	Balance   int64
+	Settings  map[string]string
+	RequestID string
+	Now       time.Time
+}
+
+// ZoneEnter lets a card enter the zone, or puts it on the waiting list.
 // With ErrNotEnoughPoints, the returned Balance is the current balance.
+// With ErrNotYourTurn, the returned Position is the place in the waiting list.
 func ZoneEnter(ctx context.Context, conn *sql.DB, deviceID int64, kind, cardUID, pkg, requestID string, now time.Time) (ZoneEntry, error) {
 	if kind != "zone_door" {
 		return ZoneEntry{}, ErrNotZoneDoor
@@ -64,55 +76,130 @@ func ZoneEnter(ctx context.Context, conn *sql.DB, deviceID int64, kind, cardUID,
 	return entry, nil
 }
 
-// enterZone applies rules 5 to 13 inside tx.
+// enterZone finds the card, then lets a waiting card take its turn,
+// or lets a new card enter (or wait). It runs inside tx.
 func enterZone(tx *sql.Tx, deviceID int64, cardUID, pkg, requestID string, now time.Time) (ZoneEntry, error) {
-	cardID, err := findCardWithoutSession(tx, cardUID)
+	cardID, err := findActiveCard(tx, cardUID)
 	if err != nil {
 		return ZoneEntry{}, err
 	}
-
-	settings, err := store.AllSettingsTx(tx)
+	session, open, err := store.OpenSession(tx, cardID)
 	if err != nil {
 		return ZoneEntry{}, err
+	}
+	if open && session.Status == "active" {
+		return ZoneEntry{}, ErrSessionAlreadyOpen
+	}
+
+	visit, err := loadZoneVisit(tx, deviceID, cardID, requestID, now)
+	if err != nil {
+		return ZoneEntry{}, err
+	}
+	if open {
+		return enterFromWaitingList(tx, visit, session)
+	}
+	return enterNewCard(tx, visit, pkg)
+}
+
+// loadZoneVisit reads the settings, the card type and the balance.
+func loadZoneVisit(tx *sql.Tx, deviceID, cardID int64, requestID string, now time.Time) (zoneVisit, error) {
+	settings, err := store.AllSettingsTx(tx)
+	if err != nil {
+		return zoneVisit{}, err
 	}
 	cardType, err := store.CardTypeByID(tx, cardID)
 	if err != nil {
-		return ZoneEntry{}, err
+		return zoneVisit{}, err
 	}
 	balance, err := store.Balance(tx, cardID)
 	if err != nil {
-		return ZoneEntry{}, err
+		return zoneVisit{}, err
 	}
-
-	price, err := checkPackageAllowed(now, settings, cardType, balance, pkg)
-	if err != nil {
-		return ZoneEntry{Balance: balance}, err
-	}
-	if err := checkZoneHasRoom(tx, settings, cardType); err != nil {
-		return ZoneEntry{}, err
-	}
-
-	sessionID, endsAt, err := saveZoneEntry(tx, deviceID, cardID, pkg, price, requestID, now)
-	if err != nil {
-		return ZoneEntry{}, err
-	}
-	return ZoneEntry{SessionID: sessionID, EndsAt: localClock(endsAt), Balance: balance - price}, nil
+	return zoneVisit{
+		DeviceID: deviceID, CardID: cardID, CardType: cardType, Balance: balance,
+		Settings: settings, RequestID: requestID, Now: now,
+	}, nil
 }
 
-// findCardWithoutSession returns the card id, or unknown_card / card_blocked / session_already_open.
-func findCardWithoutSession(tx *sql.Tx, cardUID string) (int64, error) {
-	cardID, err := findActiveCard(tx, cardUID)
+// enterNewCard is for a card with no open session. If it is not its turn
+// (zone full, or people already waiting), it goes to the end of the waiting list.
+func enterNewCard(tx *sql.Tx, v zoneVisit, pkg string) (ZoneEntry, error) {
+	price, err := checkPackageAllowed(v.Now, v.Settings, v.CardType, v.Balance, pkg)
 	if err != nil {
-		return 0, err
+		return ZoneEntry{Balance: v.Balance}, err
 	}
-	_, _, open, err := store.OpenSession(tx, cardID)
+
+	waiting, freePlaces, err := zoneQueue(tx, v.Settings)
 	if err != nil {
-		return 0, err
+		return ZoneEntry{}, err
 	}
-	if open {
-		return 0, ErrSessionAlreadyOpen
+	position := len(waiting) + 1 // a new card is always last in line
+	if !isYourTurn(position, freePlaces, v.CardType) {
+		if err := store.InsertWaitingSession(tx, v.CardID, pkg); err != nil {
+			return ZoneEntry{}, err
+		}
+		return ZoneEntry{Status: "waiting", Position: position}, nil
 	}
-	return cardID, nil
+	return startSession(tx, v, 0, pkg, price)
+}
+
+// enterFromWaitingList is for a card that is already waiting. It enters only
+// when it is its turn, with the package it chose when it started waiting.
+func enterFromWaitingList(tx *sql.Tx, v zoneVisit, session store.Session) (ZoneEntry, error) {
+	waiting, freePlaces, err := zoneQueue(tx, v.Settings)
+	if err != nil {
+		return ZoneEntry{}, err
+	}
+	position := positionIn(waiting, session.ID)
+	if !isYourTurn(position, freePlaces, v.CardType) {
+		return ZoneEntry{Position: position}, ErrNotYourTurn
+	}
+
+	// Check again: time has passed since the card started waiting.
+	price, err := checkPackageAllowed(v.Now, v.Settings, v.CardType, v.Balance, session.Package)
+	if err != nil {
+		return ZoneEntry{Balance: v.Balance}, err
+	}
+	return startSession(tx, v, session.ID, session.Package, price)
+}
+
+// startSession makes the session active, puts the children inside and charges the package.
+// waitingSessionID is 0 for a new session, or the id of the waiting session to activate.
+func startSession(tx *sql.Tx, v zoneVisit, waitingSessionID int64, pkg string, price int64) (ZoneEntry, error) {
+	startedAt := v.Now.UTC().Format(sqliteTimeFormat)
+	endsAt := v.Now.Add(time.Duration(packageHours(pkg)) * time.Hour).UTC().Format(sqliteTimeFormat)
+
+	sessionID := waitingSessionID
+	if waitingSessionID == 0 {
+		id, err := store.InsertActiveSession(tx, v.CardID, pkg, startedAt, endsAt)
+		if err != nil {
+			return ZoneEntry{}, err
+		}
+		sessionID = id
+	} else {
+		if err := store.ActivateSession(tx, sessionID, startedAt, endsAt); err != nil {
+			return ZoneEntry{}, err
+		}
+	}
+
+	if err := addKidsAndCharge(tx, v, sessionID, price); err != nil {
+		return ZoneEntry{}, err
+	}
+	return ZoneEntry{Status: "active", SessionID: sessionID, EndsAt: localClock(endsAt), Balance: v.Balance - price}, nil
+}
+
+// addKidsAndCharge puts every child of the card inside the session and adds the ledger row.
+func addKidsAndCharge(tx *sql.Tx, v zoneVisit, sessionID, price int64) error {
+	childIDs, err := store.ChildIDs(tx, v.CardID)
+	if err != nil {
+		return err
+	}
+	for _, childID := range childIDs {
+		if err := store.InsertSessionKid(tx, sessionID, childID); err != nil {
+			return err
+		}
+	}
+	return store.InsertLedger(tx, v.CardID, -price, 0, "zone", v.DeviceID, v.RequestID)
 }
 
 // checkPackageAllowed uses the same rules as POST /api/zone/card and returns the price.
@@ -136,56 +223,9 @@ func checkPackageAllowed(now time.Time, settings map[string]string, cardType, ba
 	return 0, ErrBadPackage
 }
 
-// checkZoneHasRoom counts the children inside and compares with zone_capacity.
-func checkZoneHasRoom(tx *sql.Tx, settings map[string]string, cardType int64) error {
-	capacity, err := strconv.ParseInt(settings["zone_capacity"], 10, 64)
-	if err != nil {
-		return err
-	}
-	inside, err := store.ChildrenInZone(tx)
-	if err != nil {
-		return err
-	}
-	// A type 1 card brings 1 child, a type 2 card brings 2.
-	return checkCapacity(capacity, inside, cardType)
-}
-
-// checkCapacity is the capacity rule: there must be room for every child of the card.
-func checkCapacity(capacity, inside, placesNeeded int64) error {
-	if inside+placesNeeded > capacity {
-		return ErrZoneFull
-	}
-	return nil
-}
-
-// saveZoneEntry inserts the session, its children and the ledger row.
-// It returns the session id and ends_at (UTC text).
-func saveZoneEntry(tx *sql.Tx, deviceID, cardID int64, pkg string, price int64, requestID string, now time.Time) (int64, string, error) {
-	startedAt := now.UTC().Format(sqliteTimeFormat)
-	endsAt := now.Add(time.Duration(packageHours(pkg)) * time.Hour).UTC().Format(sqliteTimeFormat)
-
-	sessionID, err := store.InsertActiveSession(tx, cardID, pkg, startedAt, endsAt)
-	if err != nil {
-		return 0, "", err
-	}
-	childIDs, err := store.ChildIDs(tx, cardID)
-	if err != nil {
-		return 0, "", err
-	}
-	for _, childID := range childIDs {
-		if err := store.InsertSessionKid(tx, sessionID, childID); err != nil {
-			return 0, "", err
-		}
-	}
-	if err := store.InsertLedger(tx, cardID, -price, 0, "zone", deviceID, requestID); err != nil {
-		return 0, "", err
-	}
-	return sessionID, endsAt, nil
-}
-
 // currentEntry answers a repeated request_id: the card's open session (if any) and its balance.
 func currentEntry(tx *sql.Tx, cardID int64) (ZoneEntry, error) {
-	sessionID, endsAt, _, err := store.OpenSession(tx, cardID)
+	session, open, err := store.OpenSession(tx, cardID)
 	if err != nil {
 		return ZoneEntry{}, err
 	}
@@ -193,7 +233,11 @@ func currentEntry(tx *sql.Tx, cardID int64) (ZoneEntry, error) {
 	if err != nil {
 		return ZoneEntry{}, err
 	}
-	return ZoneEntry{SessionID: sessionID, EndsAt: localClock(endsAt), Balance: balance}, nil
+	status := "finished" // the session was already closed by an exit
+	if open {
+		status = session.Status
+	}
+	return ZoneEntry{Status: status, SessionID: session.ID, EndsAt: localClock(session.EndsAt), Balance: balance}, nil
 }
 
 // packageHours turns "1h", "2h", "3h" into 1, 2, 3. Anything else gives 0.

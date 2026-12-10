@@ -53,13 +53,25 @@ func TestZoneNotEnoughPoints(t *testing.T) {
 	}
 }
 
-// TestCheckCapacity: capacity 40 with 39 inside has room for 1 child, not for 2.
-func TestCheckCapacity(t *testing.T) {
-	if err := checkCapacity(40, 39, 1); err != nil {
-		t.Errorf("type 1: err = %v, want nil", err)
+// TestIsYourTurn checks the strict-order waiting list rule.
+func TestIsYourTurn(t *testing.T) {
+	cases := []struct {
+		name         string
+		position     int
+		freePlaces   int64
+		placesNeeded int64
+		want         bool
+	}{
+		{"first, 2 free, type 2", 1, 2, 2, true},
+		{"first, 1 free, type 2", 1, 1, 2, false},
+		{"second, 5 free", 2, 5, 1, false},
+		{"capacity 40, 39 inside, type 1", 1, 1, 1, true},
+		{"capacity 40, 39 inside, type 2", 1, 1, 2, false},
 	}
-	if err := checkCapacity(40, 39, 2); !errors.Is(err, ErrZoneFull) {
-		t.Errorf("type 2: err = %v, want zone_full", err)
+	for _, c := range cases {
+		if got := isYourTurn(c.position, c.freePlaces, c.placesNeeded); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
