@@ -41,3 +41,25 @@ func SetCardStatus(tx *sql.Tx, cardID int64, status string) error {
 	_, err := tx.Exec(`UPDATE cards SET status = ? WHERE id = ?`, status, cardID)
 	return err
 }
+
+// RequestUse is what a request_id was already used for: one ledger row and its card.
+type RequestUse struct {
+	Type       string // ledger type, e.g. "card_sale"
+	MoneyMAD   int64
+	CardID     int64
+	CardUID    string
+	CardNumber int64
+}
+
+// RequestUseByID finds the ledger row with this request_id, with its card.
+func RequestUseByID(tx *sql.Tx, requestID string) (use RequestUse, found bool, err error) {
+	err = tx.QueryRow(
+		`SELECT l.type, l.money_mad, c.id, c.uid, c.number
+		 FROM ledger l JOIN cards c ON c.id = l.card_id
+		 WHERE l.request_id = ?`, requestID,
+	).Scan(&use.Type, &use.MoneyMAD, &use.CardID, &use.CardUID, &use.CardNumber)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RequestUse{}, false, nil
+	}
+	return use, err == nil, err
+}

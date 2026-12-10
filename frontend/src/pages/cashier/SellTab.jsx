@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { newRequestId } from '../../api.js'
 import { apiWithToken } from '../../auth.js'
+import { MessageBox, errorMessage, onEnter } from './common.jsx'
 
 // The form when it is empty. Every input shows one of these values.
 const EMPTY_FORM = { uid: '', number: '', type: 1, parentName: '', phone: '', child1: '', child2: '' }
@@ -33,15 +34,6 @@ export default function SellTab() {
     setRequestId(newRequestId())
   }
 
-  // uidKeyDown: the card reader types the UID and then presses Enter.
-  // Here Enter must not send the form: it only moves to the Number field.
-  function uidKeyDown(event) {
-    if (event.key === 'Enter') {
-      event.preventDefault()
-      numberInput.current.focus()
-    }
-  }
-
   // sell sends the form to the backend and shows the answer.
   async function sell(event) {
     event.preventDefault() // stay on this page: React sends the request itself
@@ -59,7 +51,7 @@ export default function SellTab() {
       // The sale may not have reached the server: keep the same request_id for the retry.
       setMessage({ ok: false, text: 'Server not reachable. Try again.' })
     } else {
-      setMessage({ ok: false, text: errorMessage(data) })
+      setMessage({ ok: false, text: errorMessage(data, ERROR_MESSAGES) })
     }
   }
 
@@ -69,7 +61,7 @@ export default function SellTab() {
 
       <label>
         Card UID
-        <input ref={uidInput} value={form.uid} onChange={(e) => change('uid', e.target.value)} onKeyDown={uidKeyDown} autoFocus />
+        <input ref={uidInput} value={form.uid} onChange={(e) => change('uid', e.target.value)} onKeyDown={onEnter(() => numberInput.current.focus())} autoFocus />
       </label>
 
       <label>
@@ -125,14 +117,6 @@ function TypeChoice({ type, onChange }) {
   )
 }
 
-// MessageBox shows the result of the last sale: green when it worked, red when not.
-function MessageBox({ message }) {
-  if (message === null) {
-    return null
-  }
-  return <div className={message.ok ? 'message success' : 'message error-box'}>{message.text}</div>
-}
-
 // isComplete says if every required field is filled (and Number is a positive whole number).
 function isComplete(form) {
   const filled = (text) => text.trim() !== ''
@@ -153,10 +137,4 @@ function saleBody(form, requestId) {
     children: children,
     request_id: requestId,
   }
-}
-
-// errorMessage turns the error code of the answer into a sentence for the cashier.
-function errorMessage(data) {
-  const code = data && data.error ? data.error : 'unknown'
-  return ERROR_MESSAGES[code] || `Something went wrong (${code}).`
 }

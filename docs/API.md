@@ -482,9 +482,12 @@ Authorization: Bearer <token>
 4. `type` is not 1 or 2 → `400 bad_type`
 5. Number of children ≠ `type` (type 1 = 1 child, type 2 = 2 children) → `400 children_do_not_match_type`
 6. A child name is empty → `400 empty_child_name`
-7. `card_uid` already exists → `409 card_already_exists`
-8. `number` already used by another card (blocked cards included) → `409 number_already_used`
-9. `request_id` already used → `409 request_id_already_used`
+7. `request_id` already used:
+   - by the `card_sale` of a card with the **same** `card_uid` → this is a retry (the first answer was lost):
+     return `200` with the same answer as the first time, add nothing
+   - by anything else → `409 request_id_already_used`
+8. `card_uid` already exists → `409 card_already_exists`
+9. `number` already used by another card (blocked cards included) → `409 number_already_used`
 10. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
 11. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), with `user_id` = the logged-in staff member
 12. Return `200` with `card_price` (MAD, from settings): the money the cashier collects

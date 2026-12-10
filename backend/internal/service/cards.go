@@ -29,52 +29,69 @@ type NewCard struct {
 	RequestID   string
 }
 
+// SoldCard is the answer of a sale: the card and the money the cashier collects.
+type SoldCard struct {
+	ID     int64
+	Number int64
+	Price  int64 // MAD
+}
+
 // SellCard checks the rules, then creates the card, its children and the
-// card_sale ledger row in one transaction. It returns the new card id and the card price (MAD).
-func SellCard(ctx context.Context, conn *sql.DB, userID int64, c NewCard) (cardID, price int64, err error) {
+// card_sale ledger row in one transaction.
+// If the same sale was already done (same request_id, same uid), it returns that sale again:
+// the cashier retried because the first answer was lost.
+func SellCard(ctx context.Context, conn *sql.DB, userID int64, c NewCard) (SoldCard, error) {
 	c = cleanNewCard(c)
 	if err := checkNewCard(c); err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
 
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
 	defer tx.Rollback()
 
+	use, used, err := store.RequestUseByID(tx, c.RequestID)
+	if err != nil {
+		return SoldCard{}, err
+	}
+	if used && isSameSale(use, c.UID) {
+		return SoldCard{ID: use.CardID, Number: use.CardNumber, Price: use.MoneyMAD}, nil
+	}
+	if used {
+		return SoldCard{}, ErrRequestIDAlreadyUsed
+	}
+
 	_, _, exists, err := store.CardByUID(tx, c.UID)
 	if err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
 	if exists {
-		return 0, 0, ErrCardAlreadyExists
+		return SoldCard{}, ErrCardAlreadyExists
 	}
 
 	_, numberUsed, err := store.CardByNumber(tx, c.Number)
 	if err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
 	if numberUsed {
-		return 0, 0, ErrNumberAlreadyUsed
+		return SoldCard{}, ErrNumberAlreadyUsed
 	}
 
-	_, used, err := store.CardByRequestID(tx, c.RequestID)
+	cardID, price, err := saveNewCard(tx, userID, c)
 	if err != nil {
-		return 0, 0, err
-	}
-	if used {
-		return 0, 0, ErrRequestIDAlreadyUsed
-	}
-
-	cardID, price, err = saveNewCard(tx, userID, c)
-	if err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, 0, err
+		return SoldCard{}, err
 	}
-	return cardID, price, nil
+	return SoldCard{ID: cardID, Number: c.Number, Price: price}, nil
+}
+
+// isSameSale says if a used request_id belongs to the sale of this same card (a retry).
+func isSameSale(use store.RequestUse, uid string) bool {
+	return use.Type == "card_sale" && use.CardUID == uid
 }
 
 // checkNewCard applies the rules that need no database.
