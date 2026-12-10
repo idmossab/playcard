@@ -1105,3 +1105,106 @@ h1 {
   display: flex;
   gap: 0.8rem;
 }
+
+/* Admin: Cards tab. */
+.cashier button.danger {
+  background: #c62828;
+}
+
+.correction-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #eee;
+}
+
+.correction-form h3 {
+  width: 100%;
+  margin: 0;
+}
+
+.correction-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.correction-form input,
+.report-controls input {
+  font: inherit;
+  width: 9rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #bbb;
+  border-radius: 0.4rem;
+}
+
+.correction-form .correction-note input {
+  width: 20rem;
+}
+
+/* Admin: Reports tab. */
+.reports-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.report-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.8rem;
+}
+
+.report-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.report-controls input {
+  width: 12rem;
+}
+
+.day-report h2 {
+  margin-top: 0;
+}
+
+.day-report h3 {
+  margin: 1.2rem 0 0.4rem;
+}
+
+.report-money {
+  font-size: 2rem;
+  font-weight: bold;
+  color: #1b5e20;
+}
+
+.report-table {
+  min-width: 320px;
+}
+
+.report-table .amount {
+  text-align: right;
+}
+
+/* Printing the report: A4, and only the report.
+   "page: report" uses the @page named "report", so the 80 mm receipt size is not used. */
+@page report {
+  size: A4;
+  margin: 15mm;
+}
+
+@media print {
+  .day-report {
+    page: report;
+  }
+
+  .report-controls,
+  .reports-tab .message,
+  .password-box {
+    display: none;
+  }
+}

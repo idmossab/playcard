@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { apiWithToken, loadSession, onLoggedOut } from '../auth.js'
+import CardsTab from './admin/CardsTab.jsx'
 import DevicesTab from './admin/DevicesTab.jsx'
+import ReportsTab from './admin/ReportsTab.jsx'
 import SettingsTab from './admin/SettingsTab.jsx'
 import UsersTab from './admin/UsersTab.jsx'
 import { LoginForm, Tabs, TopBar } from './staff.jsx'
 
-// The 4 tabs of the admin screen. Reports comes in a later step.
+// The 5 tabs of the admin screen.
 const TABS = [
   { id: 'settings', label: 'Settings' },
   { id: 'devices', label: 'Devices' },
   { id: 'users', label: 'Users' },
+  { id: 'cards', label: 'Cards' },
   { id: 'reports', label: 'Reports' },
 ]
 
@@ -67,7 +70,7 @@ function AdminLayout({ session, onLogout }) {
   )
 }
 
-// TabContent shows the open tab. Tabs without a form yet show only their title.
+// TabContent shows the open tab.
 function TabContent({ tab, username }) {
   if (tab === 'settings') {
     return <SettingsTab />
@@ -78,6 +81,11 @@ function TabContent({ tab, username }) {
   if (tab === 'users') {
     return <UsersTab myUsername={username} />
   }
-  const current = TABS.find((t) => t.id === tab)
-  return <h2>{current.label}</h2>
+  if (tab === 'cards') {
+    return <CardsTab />
+  }
+  if (tab === 'reports') {
+    return <ReportsTab />
+  }
+  return null
 }

@@ -1,0 +1,144 @@
+import { useEffect, useState } from 'react'
+import { apiWithToken } from '../../auth.js'
+import { MessageBox, errorMessage } from '../cashier/common.jsx'
+
+// A simple name for each ledger type. An unknown type shows its own name.
+const TYPE_LABELS = {
+  card_sale: 'Card sales',
+  topup: 'Top-ups',
+  bonus: 'Bonus',
+  zone: 'Zone',
+  extension: 'Extra hour',
+  cinema: 'Cinema',
+  machine: 'Machines',
+  transfer: 'Card replaced',
+  correction: 'Corrections',
+}
+
+// The 4 kinds of points spending, always shown (0 when nothing was spent).
+const SPENT_TYPES = ['machine', 'zone', 'cinema', 'extension']
+
+// The message for each error code of GET /api/reports/day.
+const REPORT_ERRORS = {
+  bad_date: 'This date is not valid.',
+}
+
+// ReportsTab shows the report of one day. An empty date means today (the server decides "today").
+export default function ReportsTab() {
+  const [date, setDate] = useState('') // "YYYY-MM-DD" from the date input, or '' for today
+  const [report, setReport] = useState(null)
+  const [message, setMessage] = useState(null)
+
+  // Show today's report when the tab opens.
+  useEffect(() => {
+    loadReport('')
+  }, [])
+
+  // loadReport asks the server for the report of one day.
+  async function loadReport(day) {
+    setMessage(null)
+    const { status, data } = await apiWithToken('GET', '/api/reports/day?date=' + encodeURIComponent(day))
+    if (status === 200) {
+      setReport(data)
+    } else {
+      setReport(null)
+      const text = status === 0 ? 'Server not reachable. Try again.' : errorMessage(data, REPORT_ERRORS)
+      setMessage({ ok: false, text })
+    }
+  }
+
+  // show runs on the Show button (or Enter in the date input).
+  function show(event) {
+    event.preventDefault() // stay on this page
+    loadReport(date)
+  }
+
+  return (
+    <div className="reports-tab">
+      <form className="report-controls" onSubmit={show}>
+        <label>
+          Day (empty = today)
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </label>
+        <button type="submit">Show</button>
+        <button type="button" className="secondary" onClick={() => window.print()} disabled={report === null}>
+          Print
+        </button>
+      </form>
+      <MessageBox message={message} />
+      {report && <DayReport report={report} />}
+    </div>
+  )
+}
+
+// DayReport is the report itself: the only thing printed (on A4).
+function DayReport({ report }) {
+  const spent = SPENT_TYPES.map((type) => [type, report.points_spent[type] || 0])
+  return (
+    <div className="day-report">
+      <h2>Panda Land - Report for {report.date}</h2>
+      <div className="report-money">Money today: {report.money_total} MAD</div>
+      <SmallTable title="Money by type" unit="MAD" rows={Object.entries(report.money_by_type)} />
+      <SmallTable title="Points spent" unit="points" rows={spent} />
+      <p>Bonus points given: {report.bonus_given}</p>
+      <StaffTable staff={report.by_staff} />
+      <p>Ledger rows: {report.rows}</p>
+    </div>
+  )
+}
+
+// SmallTable is a 2-column table: a type and an amount. rows is a list of [type, amount].
+function SmallTable({ title, unit, rows }) {
+  return (
+    <>
+      <h3>{title}</h3>
+      {rows.length === 0 ? (
+        <p className="hint">Nothing.</p>
+      ) : (
+        <table className="tx-table report-table">
+          <tbody>
+            {rows.map(([type, amount]) => (
+              <tr key={type}>
+                <td>{TYPE_LABELS[type] || type}</td>
+                <td className="amount">
+                  {amount} {unit}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )
+}
+
+// StaffTable shows what each staff member did that day.
+function StaffTable({ staff }) {
+  return (
+    <>
+      <h3>By staff</h3>
+      {staff.length === 0 ? (
+        <p className="hint">Nothing.</p>
+      ) : (
+        <table className="tx-table report-table">
+          <thead>
+            <tr>
+              <th>Username</th>
+              <th className="amount">Money</th>
+              <th className="amount">Rows</th>
+            </tr>
+          </thead>
+          <tbody>
+            {staff.map((s) => (
+              <tr key={s.username}>
+                <td>{s.username}</td>
+                <td className="amount">{s.money} MAD</td>
+                <td className="amount">{s.rows}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  )
+}

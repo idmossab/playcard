@@ -28,6 +28,15 @@ export function onEnter(fn) {
   }
 }
 
+// lookupBody: a text with ":" is a card UID (e.g. 04:A1:B2:C3), anything else is a phone.
+export function lookupBody(query) {
+  const text = query.trim()
+  if (text.includes(':')) {
+    return { card_uid: text }
+  }
+  return { phone: text }
+}
+
 // findCardByUid looks one card up (POST /api/cards/lookup).
 // It returns { card, message }: the card found (or null), and a red message to show (or null).
 export async function findCardByUid(uid) {

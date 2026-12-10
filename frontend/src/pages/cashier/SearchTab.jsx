@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { newRequestId } from '../../api.js'
 import { apiWithToken } from '../../auth.js'
-import { MessageBox, errorMessage, onEnter } from './common.jsx'
+import { MessageBox, errorMessage, lookupBody, onEnter } from './common.jsx'
 
 // The message shown for each error code sent by POST /api/cards/lookup.
 const ERROR_MESSAGES = {
@@ -76,15 +76,6 @@ export default function SearchTab({ onTopUp }) {
       ))}
     </div>
   )
-}
-
-// lookupBody: a text with ":" is a card UID (e.g. 04:A1:B2:C3), anything else is a phone.
-function lookupBody(query) {
-  const text = query.trim()
-  if (text.includes(':')) {
-    return { card_uid: text }
-  }
-  return { phone: text }
 }
 
 // CardBox shows everything about one card, with buttons to top it up or replace it.
