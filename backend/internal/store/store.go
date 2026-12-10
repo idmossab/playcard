@@ -47,6 +47,15 @@ func HasTopup(tx *sql.Tx, cardID int64) (bool, error) {
 	return n > 0, err
 }
 
+// InsertLedgerByUser adds one row made by a staff user (device_id stays NULL).
+func InsertLedgerByUser(tx *sql.Tx, cardID, points, moneyMAD int64, typ string, userID int64, requestID string) error {
+	_, err := tx.Exec(
+		`INSERT INTO ledger (card_id, points, money_mad, type, user_id, request_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		cardID, points, moneyMAD, typ, userID, requestID,
+	)
+	return err
+}
+
 // InsertCard adds a new active card and returns its id. An empty phone is stored as NULL.
 func InsertCard(tx *sql.Tx, uid string, number, typ int64, parentName, parentPhone string) (int64, error) {
 	res, err := tx.Exec(

@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 
-	"panda-land/internal/middleware"
 	"panda-land/internal/service"
 	"panda-land/internal/store"
 )
@@ -18,16 +17,14 @@ type lookupRequest struct {
 	Phone   string `json:"phone"`
 }
 
-// LookupCards handles POST /api/cards/lookup. It must be wrapped by middleware.DeviceAuth.
+// LookupCards handles POST /api/cards/lookup. It must be wrapped by middleware.StaffAuth (roles cashier, admin).
 func LookupCards(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		d, _ := middleware.DeviceFrom(r.Context())
-
 		var body lookupRequest
 		// A bad body leaves the fields empty, so the service answers bad_request.
 		json.NewDecoder(r.Body).Decode(&body)
 
-		cards, err := service.LookupCards(conn, d.Kind, body.CardUID, body.Phone)
+		cards, err := service.LookupCards(conn, body.CardUID, body.Phone)
 		switch {
 		case err == nil:
 			list := []map[string]any{}
@@ -35,8 +32,6 @@ func LookupCards(conn *sql.DB) http.HandlerFunc {
 				list = append(list, cardJSON(c))
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cards": list})
-		case errors.Is(err, service.ErrNotCashier):
-			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrUnknownCard):

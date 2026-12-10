@@ -12,10 +12,7 @@ var ErrAmountTooSmall = errors.New("amount_too_small")
 
 // TopUp adds amountMAD points to a card, plus a bonus on its first top-up.
 // It returns the new balance and the bonus that was given.
-func TopUp(ctx context.Context, conn *sql.DB, deviceID int64, kind, cardUID string, amountMAD int64, requestID string) (balance, bonus int64, err error) {
-	if kind != "cashier" {
-		return 0, 0, ErrNotCashier
-	}
+func TopUp(ctx context.Context, conn *sql.DB, userID int64, cardUID string, amountMAD int64, requestID string) (balance, bonus int64, err error) {
 	if cardUID == "" || requestID == "" {
 		return 0, 0, ErrBadRequest
 	}
@@ -49,7 +46,7 @@ func TopUp(ctx context.Context, conn *sql.DB, deviceID int64, kind, cardUID stri
 		return 0, 0, err
 	}
 
-	bonus, err = saveTopUp(tx, cardID, amountMAD, deviceID, requestID)
+	bonus, err = saveTopUp(tx, cardID, amountMAD, userID, requestID)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -80,13 +77,13 @@ func findActiveCard(tx *sql.Tx, cardUID string) (int64, error) {
 
 // saveTopUp inserts the topup row, and the bonus row if this is the first top-up.
 // It returns the bonus points given (0 if none).
-func saveTopUp(tx *sql.Tx, cardID, amountMAD, deviceID int64, requestID string) (int64, error) {
+func saveTopUp(tx *sql.Tx, cardID, amountMAD, userID int64, requestID string) (int64, error) {
 	// Check before inserting, or the new row would count as a previous top-up.
 	hadTopup, err := store.HasTopup(tx, cardID)
 	if err != nil {
 		return 0, err
 	}
-	if err := store.InsertLedger(tx, cardID, amountMAD, amountMAD, "topup", deviceID, requestID); err != nil {
+	if err := store.InsertLedgerByUser(tx, cardID, amountMAD, amountMAD, "topup", userID, requestID); err != nil {
 		return 0, err
 	}
 	if hadTopup {
@@ -97,7 +94,7 @@ func saveTopUp(tx *sql.Tx, cardID, amountMAD, deviceID int64, requestID string) 
 	if err != nil || bonus == 0 {
 		return 0, err
 	}
-	if err := store.InsertLedger(tx, cardID, bonus, 0, "bonus", deviceID, requestID+"-bonus"); err != nil {
+	if err := store.InsertLedgerByUser(tx, cardID, bonus, 0, "bonus", userID, requestID+"-bonus"); err != nil {
 		return 0, err
 	}
 	return bonus, nil

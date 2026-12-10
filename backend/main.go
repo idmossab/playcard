@@ -33,6 +33,16 @@ func main() {
 	mux.Handle("POST /api/logout", middleware.StaffAuth(tokenStore, handler.Logout(tokenStore)))
 	mux.Handle("GET /api/me", middleware.StaffAuth(tokenStore, http.HandlerFunc(handler.Me)))
 
+	// Cashier screen: staff token, role cashier or admin.
+	cashier := func(h http.Handler) http.Handler {
+		return middleware.StaffAuth(tokenStore, middleware.RequireRole(h, "cashier", "admin"))
+	}
+	mux.Handle("POST /api/cards", cashier(handler.SellCard(conn)))
+	mux.Handle("POST /api/cards/replace", cashier(handler.ReplaceCard(conn)))
+	mux.Handle("POST /api/cards/lookup", cashier(handler.LookupCards(conn)))
+	mux.Handle("POST /api/topups", cashier(handler.TopUp(conn)))
+	mux.Handle("POST /api/extensions", cashier(handler.ExtendSession(conn)))
+
 	// Devices: key in "X-Device-Key".
 	mux.Handle("GET /api/device/me", middleware.DeviceAuth(conn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		d, _ := middleware.DeviceFrom(r.Context())
@@ -40,15 +50,10 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": d.ID, "name": d.Name, "kind": d.Kind})
 	})))
 	mux.Handle("POST /api/machine/tap", middleware.DeviceAuth(conn, handler.MachineTap(conn)))
-	mux.Handle("POST /api/cards", middleware.DeviceAuth(conn, handler.SellCard(conn)))
-	mux.Handle("POST /api/cards/replace", middleware.DeviceAuth(conn, handler.ReplaceCard(conn)))
-	mux.Handle("POST /api/cards/lookup", middleware.DeviceAuth(conn, handler.LookupCards(conn)))
-	mux.Handle("POST /api/topups", middleware.DeviceAuth(conn, handler.TopUp(conn)))
 	mux.Handle("POST /api/zone/card", middleware.DeviceAuth(conn, handler.ZoneCard(conn)))
 	mux.Handle("POST /api/zone/enter", middleware.DeviceAuth(conn, handler.ZoneEnter(conn)))
 	mux.Handle("POST /api/zone/exit", middleware.DeviceAuth(conn, handler.ZoneExit(conn)))
 	mux.Handle("POST /api/cinema/tap", middleware.DeviceAuth(conn, handler.CinemaTap(conn)))
-	mux.Handle("POST /api/extensions", middleware.DeviceAuth(conn, handler.ExtendSession(conn)))
 	mux.Handle("GET /api/tv", middleware.DeviceAuth(conn, handler.TV(conn)))
 
 	log.Println("server running on :8000")

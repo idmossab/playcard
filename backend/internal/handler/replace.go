@@ -19,10 +19,10 @@ type replaceRequest struct {
 	RequestID  string `json:"request_id"`
 }
 
-// ReplaceCard handles POST /api/cards/replace. It must be wrapped by middleware.DeviceAuth.
+// ReplaceCard handles POST /api/cards/replace. It must be wrapped by middleware.StaffAuth (roles cashier, admin).
 func ReplaceCard(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		d, _ := middleware.DeviceFrom(r.Context())
+		user, _ := middleware.UserFrom(r.Context())
 
 		var body replaceRequest
 		// A bad body leaves the fields empty, so the service answers bad_request.
@@ -34,14 +34,12 @@ func ReplaceCard(conn *sql.DB) http.HandlerFunc {
 			NewNumber:  body.NewNumber,
 			RequestID:  body.RequestID,
 		}
-		balance, err := service.ReplaceCard(r.Context(), conn, d.ID, d.Kind, replacement)
+		balance, err := service.ReplaceCard(r.Context(), conn, user.ID, replacement)
 		switch {
 		case err == nil:
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok": true, "old_number": body.OldNumber, "new_number": body.NewNumber, "balance": balance,
 			})
-		case errors.Is(err, service.ErrNotCashier):
-			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrUnknownCard):

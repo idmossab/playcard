@@ -20,10 +20,7 @@ type Replacement struct {
 
 // ReplaceCard blocks the old card, creates the new one with the same parent and children,
 // and moves the points. It returns the new card's balance.
-func ReplaceCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, r Replacement) (int64, error) {
-	if kind != "cashier" {
-		return 0, ErrNotCashier
-	}
+func ReplaceCard(ctx context.Context, conn *sql.DB, userID int64, r Replacement) (int64, error) {
 	if r.NewCardUID == "" || r.RequestID == "" || r.OldNumber <= 0 || r.NewNumber <= 0 {
 		return 0, ErrBadRequest
 	}
@@ -38,7 +35,7 @@ func ReplaceCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string,
 	if err != nil {
 		return 0, err
 	}
-	balance, err := saveReplacement(tx, deviceID, oldCard, r)
+	balance, err := saveReplacement(tx, userID, oldCard, r)
 	if err != nil {
 		return 0, err
 	}
@@ -94,7 +91,7 @@ func checkReplacement(tx *sql.Tx, r Replacement) (store.Card, error) {
 }
 
 // saveReplacement applies rules 8 to 11 and returns the new card's balance.
-func saveReplacement(tx *sql.Tx, deviceID int64, oldCard store.Card, r Replacement) (int64, error) {
+func saveReplacement(tx *sql.Tx, userID int64, oldCard store.Card, r Replacement) (int64, error) {
 	balance, err := store.Balance(tx, oldCard.ID)
 	if err != nil {
 		return 0, err
@@ -106,7 +103,7 @@ func saveReplacement(tx *sql.Tx, deviceID int64, oldCard store.Card, r Replaceme
 	if err != nil {
 		return 0, err
 	}
-	if err := movePoints(tx, deviceID, oldCard.ID, newCardID, balance, r.RequestID); err != nil {
+	if err := movePoints(tx, userID, oldCard.ID, newCardID, balance, r.RequestID); err != nil {
 		return 0, err
 	}
 
@@ -115,7 +112,7 @@ func saveReplacement(tx *sql.Tx, deviceID int64, oldCard store.Card, r Replaceme
 		return 0, err
 	}
 	// The new card costs money, but gives 0 points.
-	if err := store.InsertLedger(tx, newCardID, 0, price, "card_sale", deviceID, r.RequestID+"-sale"); err != nil {
+	if err := store.InsertLedgerByUser(tx, newCardID, 0, price, "card_sale", userID, r.RequestID+"-sale"); err != nil {
 		return 0, err
 	}
 	return balance, nil
@@ -146,12 +143,12 @@ func copyCard(tx *sql.Tx, oldCard store.Card, newUID string, newNumber int64) (i
 
 // movePoints takes the balance off the old card and puts it on the new card.
 // Nothing is written when the balance is 0 (or less).
-func movePoints(tx *sql.Tx, deviceID, oldCardID, newCardID, balance int64, requestID string) error {
+func movePoints(tx *sql.Tx, userID, oldCardID, newCardID, balance int64, requestID string) error {
 	if balance <= 0 {
 		return nil
 	}
-	if err := store.InsertLedger(tx, oldCardID, -balance, 0, "transfer", deviceID, requestID); err != nil {
+	if err := store.InsertLedgerByUser(tx, oldCardID, -balance, 0, "transfer", userID, requestID); err != nil {
 		return err
 	}
-	return store.InsertLedger(tx, newCardID, balance, 0, "transfer", deviceID, requestID+"-in")
+	return store.InsertLedgerByUser(tx, newCardID, balance, 0, "transfer", userID, requestID+"-in")
 }

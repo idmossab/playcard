@@ -17,10 +17,7 @@ type Extension struct {
 
 // ExtendSession adds one hour to the card's active zone session and charges it.
 // With ErrNotEnoughPoints, the returned Balance is the current balance.
-func ExtendSession(ctx context.Context, conn *sql.DB, deviceID int64, kind, cardUID, requestID string, now time.Time) (Extension, error) {
-	if kind != "cashier" {
-		return Extension{}, ErrNotCashier
-	}
+func ExtendSession(ctx context.Context, conn *sql.DB, userID int64, cardUID, requestID string, now time.Time) (Extension, error) {
 	if cardUID == "" || requestID == "" {
 		return Extension{}, ErrBadRequest
 	}
@@ -31,7 +28,7 @@ func ExtendSession(ctx context.Context, conn *sql.DB, deviceID int64, kind, card
 	}
 	defer tx.Rollback()
 
-	ext, err := extendSession(tx, deviceID, cardUID, requestID, now)
+	ext, err := extendSession(tx, userID, cardUID, requestID, now)
 	if err != nil {
 		return ext, err
 	}
@@ -42,7 +39,7 @@ func ExtendSession(ctx context.Context, conn *sql.DB, deviceID int64, kind, card
 }
 
 // extendSession applies rules 3 to 12 inside tx.
-func extendSession(tx *sql.Tx, deviceID int64, cardUID, requestID string, now time.Time) (Extension, error) {
+func extendSession(tx *sql.Tx, userID int64, cardUID, requestID string, now time.Time) (Extension, error) {
 	settings, err := store.AllSettingsTx(tx)
 	if err != nil {
 		return Extension{}, err
@@ -83,7 +80,7 @@ func extendSession(tx *sql.Tx, deviceID int64, cardUID, requestID string, now ti
 	if err := store.SetSessionEndsAt(tx, session.ID, newEndText); err != nil {
 		return Extension{}, err
 	}
-	if err := store.InsertLedger(tx, cardID, -price, 0, "extension", deviceID, requestID); err != nil {
+	if err := store.InsertLedgerByUser(tx, cardID, -price, 0, "extension", userID, requestID); err != nil {
 		return Extension{}, err
 	}
 	return Extension{EndsAt: localClock(newEndText), Price: price, Balance: balance - price}, nil

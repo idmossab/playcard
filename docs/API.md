@@ -450,12 +450,12 @@ Lookup (7) can be used at any time.
 
 ### 6. POST `/api/cards` — sell a new card
 
-**Who:** Cashier (device of kind `cashier`)
+**Who:** Cashier screen, logged-in staff with role `cashier` or `admin` (see Staff auth)
 
 **Request**
 ```
 POST /api/cards
-X-Device-Key: <cashier api_key>
+Authorization: Bearer <token>
 ```
 ```json
 {
@@ -475,8 +475,8 @@ X-Device-Key: <cashier api_key>
 - `parent_phone`: every space is removed (`"06 12 34 56 78"` → `"0612345678"`).
 
 **Backend steps**
-1. Check `api_key` → unknown: `401`
-2. Device is not a cashier → `403 not_a_cashier`
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `card_uid`, `parent_name` or `request_id` empty → `400 bad_request`
 4. `type` is not 1 or 2 → `400 bad_type`
 5. Number of children ≠ `type` (type 1 = 1 child, type 2 = 2 children) → `400 children_do_not_match_type`
@@ -485,7 +485,7 @@ X-Device-Key: <cashier api_key>
 8. `number` already used by another card (blocked cards included) → `409 number_already_used`
 9. `request_id` already used → `409 request_id_already_used`
 10. Create the row in `cards` (status `active`) and 1 or 2 rows in `children`
-11. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), made by the cashier device
+11. Add a transaction: type `card_sale`, 0 points, `money_mad` = `card_price` from settings (20), with `user_id` = the logged-in staff member
 12. Return `200`
 
 Steps 7 to 11 run in one SQL transaction. `number` is UNIQUE in the `cards` table.
@@ -497,7 +497,8 @@ Steps 7 to 11 run in one SQL transaction. `number` is UNIQUE in the `cards` tabl
 400  { "ok": false, "error": "bad_type" }
 400  { "ok": false, "error": "children_do_not_match_type" }
 400  { "ok": false, "error": "empty_child_name" }
-403  { "ok": false, "error": "not_a_cashier" }
+401  { "ok": false, "error": "unauthorized" }
+403  { "ok": false, "error": "forbidden" }
 409  { "ok": false, "error": "card_already_exists" }
 409  { "ok": false, "error": "number_already_used" }
 409  { "ok": false, "error": "request_id_already_used" }
@@ -505,12 +506,12 @@ Steps 7 to 11 run in one SQL transaction. `number` is UNIQUE in the `cards` tabl
 
 ### 7. POST `/api/cards/lookup` — find a card
 
-**Who:** Cashier (device of kind `cashier`)
+**Who:** Cashier screen, logged-in staff with role `cashier` or `admin` (see Staff auth)
 
 **Request** (one of the two)
 ```
 POST /api/cards/lookup
-X-Device-Key: <cashier api_key>
+Authorization: Bearer <token>
 ```
 ```json
 { "card_uid": "04:A1:B2:C3" }
@@ -520,8 +521,8 @@ Search by phone is used when the card is lost. Spaces in `phone` are removed bef
 This endpoint only reads: no `request_id`, nothing is written.
 
 **Backend steps**
-1. Check `api_key` → unknown: `401`
-2. Device is not a cashier → `403 not_a_cashier`
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `card_uid` and `phone` both empty → `400 bad_request`
 4. Search by `card_uid` if given, otherwise by `parent_phone`. Blocked cards are included.
    A phone can match several cards.
@@ -550,22 +551,23 @@ This endpoint only reads: no `request_id`, nothing is written.
   ]
 }
 400 { "ok": false, "error": "bad_request" }
-403 { "ok": false, "error": "not_a_cashier" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
 404 { "ok": false, "error": "unknown_card" }
 ```
 - `parent_phone` is `null` when no phone was given.
 - `balance` = sum of all the card's ledger points.
 - `first_topup_done` = the card has at least one `topup` row.
-- `last_transactions` = the last 10 ledger rows, newest first. `device_name` is `""` when a staff user (not a device) made the row.
+- `last_transactions` = the last 10 ledger rows, newest first. `device_name` is `""` when a staff user (not a device) made the row (card sale, top-up, bonus, extension, transfer).
 
 ### 8. POST `/api/topups` — top up a card
 
-**Who:** Cashier (device of kind `cashier`)
+**Who:** Cashier screen, logged-in staff with role `cashier` or `admin` (see Staff auth)
 
 **Request**
 ```
 POST /api/topups
-X-Device-Key: <cashier api_key>
+Authorization: Bearer <token>
 ```
 ```json
 { "card_uid": "04:A1:B2:C3", "amount_mad": 100, "request_id": "t-000301" }
@@ -573,8 +575,8 @@ X-Device-Key: <cashier api_key>
 1 MAD paid = 1 point.
 
 **Backend steps**
-1. Check `api_key` → unknown: `401`
-2. Device is not a cashier → `403 not_a_cashier`
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `card_uid` or `request_id` empty → `400 bad_request`
 4. `amount_mad` < `min_topup` from settings (10) → `400 amount_too_small`
 5. `request_id` already used → return the current balance (`bonus` 0), add nothing
@@ -586,7 +588,7 @@ X-Device-Key: <cashier api_key>
     type `bonus`, `points` = bonus, `money_mad` = 0, `request_id` = request_id + `"-bonus"`
 11. Return `200` with the new balance
 
-Steps 4 to 10 run in one SQL transaction.
+Steps 4 to 10 run in one SQL transaction. Both rows carry `user_id` = the logged-in staff member.
 
 **First top-up bonus** (settings `bonus_min_1`, `bonus_pct_1`, `bonus_min_2`, `bonus_pct_2`)
 - amount ≥ `bonus_min_2` (100) → `bonus_pct_2` (10 %)
@@ -602,27 +604,28 @@ Second top-up 100 → bonus 0.
 200  { "ok": true, "balance": 110, "bonus": 10 }
 400  { "ok": false, "error": "bad_request" }
 400  { "ok": false, "error": "amount_too_small" }
-403  { "ok": false, "error": "not_a_cashier" }
+401  { "ok": false, "error": "unauthorized" }
+403  { "ok": false, "error": "forbidden" }
 403  { "ok": false, "error": "card_blocked" }
 404  { "ok": false, "error": "unknown_card" }
 ```
 
 ### 9. POST `/api/extensions` — add one hour to a zone session
 
-**Who:** Cashier (device of kind `cashier`)
+**Who:** Cashier screen, logged-in staff with role `cashier` or `admin` (see Staff auth)
 
 **Request**
 ```
 POST /api/extensions
-X-Device-Key: <cashier api_key>
+Authorization: Bearer <token>
 ```
 ```json
 { "card_uid": "04:A1:B2:C3", "request_id": "ext-000401" }
 ```
 
 **Backend steps**
-1. Check `api_key` → unknown: `401`
-2. Device is not a cashier → `403 not_a_cashier`
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `card_uid` or `request_id` empty → `400 bad_request`
 4. `request_id` already used → `200` with the session's current `ends_at` and balance, charge nothing
 5. Card not found → `404 unknown_card`
@@ -634,7 +637,7 @@ X-Device-Key: <cashier api_key>
 10. Price = the 1h package for the card type (`zone_1p_1h` = 30 or `zone_2p_1h` = 50)
 11. Balance < price → `402 not_enough_points`
 12. The session's `ends_at` = new end (UTC, `YYYY-MM-DD HH:MM:SS`)
-13. Add a transaction: `-price`, type `extension`, made by the cashier
+13. Add a transaction: `-price`, type `extension`, with `user_id` = the logged-in staff member
 14. Return `200`
 
 Steps 4 to 13 run in one SQL transaction.
@@ -647,7 +650,8 @@ Time already over (ended 18:55, now 19:00) → new end 19:55: the late minutes a
 200 { "ok": true, "ends_at": "21:23", "price": 50, "balance": 0 }
 400 { "ok": false, "error": "bad_request" }
 402 { "ok": false, "error": "not_enough_points", "balance": 0 }
-403 { "ok": false, "error": "not_a_cashier" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
 403 { "ok": false, "error": "card_blocked" }
 404 { "ok": false, "error": "unknown_card" }
 409 { "ok": false, "error": "no_open_session" }
@@ -677,12 +681,12 @@ With a repeated `request_id`, `price` is computed again from today's settings; i
 
 ### 10. POST `/api/cards/replace` — replace a lost card
 
-**Who:** Cashier (device of kind `cashier`)
+**Who:** Cashier screen, logged-in staff with role `cashier` or `admin` (see Staff auth)
 
 **Request**
 ```
 POST /api/cards/replace
-X-Device-Key: <cashier api_key>
+Authorization: Bearer <token>
 ```
 ```json
 { "old_number": 37, "new_card_uid": "09:FF:12:7A", "new_number": 52, "request_id": "rep-000502" }
@@ -691,8 +695,8 @@ Uses the old card's **number**, because the old card is not in the customer's ha
 **Decision:** the new card gets a **new printed number** (`number` is UNIQUE in `cards`).
 
 **Backend steps**
-1. Check `api_key` → unknown: `401`
-2. Device is not a cashier → `403 not_a_cashier`
+1. Token missing, unknown or expired → `401 unauthorized`
+2. Role is not `cashier` or `admin` → `403 forbidden`
 3. `new_card_uid` or `request_id` empty, or `old_number` / `new_number` ≤ 0 → `400 bad_request`
 4. `request_id` already used → `409 request_id_already_used`
 5. Old card (by number) not found → `404 unknown_card` (an old card that is already blocked is allowed)
@@ -707,13 +711,14 @@ Uses the old card's **number**, because the old card is not in the customer's ha
 12. Card sale on the new card: 0 points, `money_mad` = `card_price` (20), type `card_sale`, `request_id` + `"-sale"`
 13. Return `200`
 
-All ledger rows are made by the cashier device. Steps 4 to 12 run in one SQL transaction.
+All ledger rows carry `user_id` = the logged-in staff member (`device_id` is empty). Steps 4 to 12 run in one SQL transaction.
 
 **Responses**
 ```json
 200 { "ok": true, "old_number": 37, "new_number": 52, "balance": 40 }
 400 { "ok": false, "error": "bad_request" }
-403 { "ok": false, "error": "not_a_cashier" }
+401 { "ok": false, "error": "unauthorized" }
+403 { "ok": false, "error": "forbidden" }
 404 { "ok": false, "error": "unknown_card" }
 409 { "ok": false, "error": "request_id_already_used" }
 409 { "ok": false, "error": "session_open" }

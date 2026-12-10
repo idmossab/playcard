@@ -22,10 +22,10 @@ type sellCardRequest struct {
 	RequestID   string   `json:"request_id"`
 }
 
-// SellCard handles POST /api/cards. It must be wrapped by middleware.DeviceAuth.
+// SellCard handles POST /api/cards. It must be wrapped by middleware.StaffAuth (roles cashier, admin).
 func SellCard(conn *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		d, _ := middleware.DeviceFrom(r.Context())
+		user, _ := middleware.UserFrom(r.Context())
 
 		var body sellCardRequest
 		// A bad body leaves the fields empty, so the service answers bad_request.
@@ -40,12 +40,10 @@ func SellCard(conn *sql.DB) http.HandlerFunc {
 			Children:    body.Children,
 			RequestID:   body.RequestID,
 		}
-		cardID, err := service.SellCard(r.Context(), conn, d.ID, d.Kind, card)
+		cardID, err := service.SellCard(r.Context(), conn, user.ID, card)
 		switch {
 		case err == nil:
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "card_id": cardID, "number": body.Number, "balance": 0})
-		case errors.Is(err, service.ErrNotCashier):
-			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrBadRequest), errors.Is(err, service.ErrBadType), errors.Is(err, service.ErrChildrenDoNotMatchType), errors.Is(err, service.ErrEmptyChildName):
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		case errors.Is(err, service.ErrCardAlreadyExists), errors.Is(err, service.ErrRequestIDAlreadyUsed),

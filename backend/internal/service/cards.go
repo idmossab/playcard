@@ -10,7 +10,6 @@ import (
 )
 
 var (
-	ErrNotCashier             = errors.New("not_a_cashier")
 	ErrBadType                = errors.New("bad_type")
 	ErrChildrenDoNotMatchType = errors.New("children_do_not_match_type")
 	ErrCardAlreadyExists      = errors.New("card_already_exists")
@@ -32,9 +31,9 @@ type NewCard struct {
 
 // SellCard checks the rules, then creates the card, its children and the
 // card_sale ledger row in one transaction. It returns the new card id.
-func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c NewCard) (int64, error) {
+func SellCard(ctx context.Context, conn *sql.DB, userID int64, c NewCard) (int64, error) {
 	c = cleanNewCard(c)
-	if err := checkNewCard(kind, c); err != nil {
+	if err := checkNewCard(c); err != nil {
 		return 0, err
 	}
 
@@ -68,7 +67,7 @@ func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c 
 		return 0, ErrRequestIDAlreadyUsed
 	}
 
-	cardID, err := saveNewCard(tx, deviceID, c)
+	cardID, err := saveNewCard(tx, userID, c)
 	if err != nil {
 		return 0, err
 	}
@@ -79,10 +78,7 @@ func SellCard(ctx context.Context, conn *sql.DB, deviceID int64, kind string, c 
 }
 
 // checkNewCard applies the rules that need no database.
-func checkNewCard(kind string, c NewCard) error {
-	if kind != "cashier" {
-		return ErrNotCashier
-	}
+func checkNewCard(c NewCard) error {
 	if c.UID == "" || c.ParentName == "" || c.RequestID == "" {
 		return ErrBadRequest
 	}
@@ -124,7 +120,7 @@ func cleanPhone(s string) string {
 }
 
 // saveNewCard inserts the card, its children and the sale row. It runs inside tx.
-func saveNewCard(tx *sql.Tx, deviceID int64, c NewCard) (int64, error) {
+func saveNewCard(tx *sql.Tx, userID int64, c NewCard) (int64, error) {
 	cardID, err := store.InsertCard(tx, c.UID, c.Number, c.Type, c.ParentName, c.ParentPhone)
 	if err != nil {
 		return 0, err
@@ -139,7 +135,7 @@ func saveNewCard(tx *sql.Tx, deviceID int64, c NewCard) (int64, error) {
 		return 0, err
 	}
 	// The card costs money, but gives 0 points.
-	if err := store.InsertLedger(tx, cardID, 0, price, "card_sale", deviceID, c.RequestID); err != nil {
+	if err := store.InsertLedgerByUser(tx, cardID, 0, price, "card_sale", userID, c.RequestID); err != nil {
 		return 0, err
 	}
 	return cardID, nil
