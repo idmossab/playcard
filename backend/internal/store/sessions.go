@@ -169,3 +169,20 @@ func InsertSessionKid(tx *sql.Tx, sessionID, childID int64) error {
 	_, err := tx.Exec(`INSERT INTO session_kids (session_id, child_id, state) VALUES (?, ?, 'inside')`, sessionID, childID)
 	return err
 }
+
+// CloseAllOpenSessions sets the kids of every "active" or "waiting" session to "out",
+// then sets those sessions to "finished". It returns how many sessions were closed.
+func CloseAllOpenSessions(tx *sql.Tx) (int64, error) {
+	_, err := tx.Exec(
+		`UPDATE session_kids SET state = 'out'
+		 WHERE session_id IN (SELECT id FROM sessions WHERE status IN ('active', 'waiting'))`,
+	)
+	if err != nil {
+		return 0, err
+	}
+	result, err := tx.Exec(`UPDATE sessions SET status = 'finished' WHERE status IN ('active', 'waiting')`)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

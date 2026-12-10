@@ -1,10 +1,12 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"panda-land/db"
 	"panda-land/internal/handler"
@@ -76,6 +78,39 @@ func main() {
 	mux.Handle("POST /api/cinema/tap", middleware.DeviceAuth(conn, handler.CinemaTap(conn)))
 	mux.Handle("GET /api/tv", middleware.DeviceAuth(conn, handler.TV(conn)))
 
+	backupDir := os.Getenv("PANDA_BACKUP_DIR")
+	if backupDir == "" {
+		backupDir = "backups"
+	}
+	go runJobsEveryMinute(conn, backupDir)
+
 	log.Println("server running on :8000")
 	log.Fatal(http.ListenAndServe(":8000", mux))
+}
+
+// runJobsEveryMinute runs in its own goroutine, next to the web server, forever.
+// The ticker sends the current time on ticker.C once a minute; the loop waits for it.
+func runJobsEveryMinute(conn *sql.DB, backupDir string) {
+	ticker := time.NewTicker(time.Minute)
+	for now := range ticker.C {
+		runJobsOnce(conn, now, backupDir)
+	}
+}
+
+// runJobsOnce does the background work for one minute. Errors are only logged:
+// log.Fatal here would stop the whole server, not just this job.
+func runJobsOnce(conn *sql.DB, now time.Time, backupDir string) {
+	closed, err := service.CloseSessionsIfHallClosed(conn, now)
+	if err != nil {
+		log.Println("auto-close:", err)
+	} else if closed > 0 {
+		log.Println("auto-close: closed", closed, "sessions")
+	}
+
+	file, err := service.DailyBackup(conn, now, backupDir)
+	if err != nil {
+		log.Println("backup:", err)
+	} else if file != "" {
+		log.Println("backup: saved", file)
+	}
 }

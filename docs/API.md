@@ -1105,6 +1105,17 @@ There is no note column, so the reason for the correction is not saved.
 
 ---
 
+## Background job (no endpoint)
+
+Once a minute the server checks today's opening hours (Casablanca time):
+
+- **Auto-close**: when the hall is closed, every `active` or `waiting` zone session becomes `finished` and all its kids go `out`. One transaction. No refund, no ledger row. The log says how many sessions were closed.
+- **Daily backup**: from today's closing time on, if `panda-YYYY-MM-DD.db` (Casablanca date) does not exist yet, the server runs `VACUUM INTO` to make it. The folder is `PANDA_BACKUP_DIR` (default `backups`, created if missing). Only the 30 newest backups are kept. The log shows the file name.
+  - Not made between midnight and opening: that file would carry the new date and hide that evening's backup.
+  - If the server is off at closing time and starts after midnight, that day has no backup.
+
+---
+
 ## Template (copy for each new endpoint)
 
 ```
