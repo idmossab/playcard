@@ -1,0 +1,6 @@
+# Tells the Wokwi VS Code extension which compiled program to run.
+# The paths are the PlatformIO build output of the "esp32dev" environment.
+[wokwi]
+version = 1
+firmware = '.pio/build/esp32dev/firmware.bin'
+elf = '.pio/build/esp32dev/firmware.elf'
