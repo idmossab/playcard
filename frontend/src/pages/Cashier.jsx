@@ -77,7 +77,7 @@ function CashierLayout({ session, onLogout }) {
 
   return (
     <div className="cashier">
-      <TopBar title="Panda Land - Cashier" username={session.username} onLogout={onLogout} />
+      <TopBar station="Cashier" username={session.username} onLogout={onLogout} />
       <Tabs tabs={TABS} current={tab} onChoose={chooseTab} />
       <main className="cashier-content">
         <TabContent tab={tab} topUpUid={topUpUid} onTopUp={openTopUp} />

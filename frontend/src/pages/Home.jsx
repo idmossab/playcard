@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { loadSession } from '../auth.js'
+import { PandaLogo } from './staff.jsx'
 
 // The 4 stations shown on the home page. color picks the icon box colors in style.css.
 const STATIONS = [
@@ -60,20 +61,6 @@ function StationCard({ station }) {
       </span>
       <span className="station-arrow" aria-hidden="true">→</span>
     </Link>
-  )
-}
-
-// PandaLogo is a simple panda face drawn with circles.
-function PandaLogo() {
-  return (
-    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" fill="#1e293b" />
-      <circle cx="28" cy="8" r="6" fill="#1e293b" />
-      <circle cx="18" cy="20" r="14" fill="#fff" stroke="#1e293b" strokeWidth="2" />
-      <ellipse cx="12" cy="18" rx="3.5" ry="4.5" fill="#1e293b" />
-      <ellipse cx="24" cy="18" rx="3.5" ry="4.5" fill="#1e293b" />
-      <circle cx="18" cy="25" r="2" fill="#1e293b" />
-    </svg>
   )
 }
 

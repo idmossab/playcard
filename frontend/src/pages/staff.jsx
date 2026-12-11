@@ -63,9 +63,9 @@ export function LoginForm({ title, mayUse, refusedText, onLogin }) {
   )
 }
 
-// TopBar shows the title, who is logged in, and the logout button.
+// TopBar shows the logo, "Panda Land - <station>", who is logged in, and the buttons.
 // "Change password" opens a small box under the bar.
-export function TopBar({ title, username, onLogout }) {
+export function TopBar({ station, username, onLogout }) {
   const [changing, setChanging] = useState(false)
 
   // logout ends the session on the server, then here, even if the server call fails.
@@ -78,15 +78,34 @@ export function TopBar({ title, username, onLogout }) {
   return (
     <>
       <header className="cashier-top">
-        <span className="cashier-title">{title}</span>
+        <span className="cashier-title">
+          <PandaLogo />
+          <span className="brand-name">Panda Land</span> - {station}
+        </span>
         <span className="cashier-user">{username}</span>
-        <button className="secondary" onClick={() => setChanging(true)}>
+        <button className="outline" onClick={() => setChanging(true)}>
           Change password
         </button>
-        <button onClick={logout}>Log out</button>
+        <button className="outline" onClick={logout}>
+          Log out
+        </button>
       </header>
       {changing && <ChangePasswordBox onClose={() => setChanging(false)} onLogout={onLogout} />}
     </>
+  )
+}
+
+// PandaLogo is a simple panda face drawn with circles.
+export function PandaLogo() {
+  return (
+    <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" fill="#1e293b" />
+      <circle cx="28" cy="8" r="6" fill="#1e293b" />
+      <circle cx="18" cy="20" r="14" fill="#fff" stroke="#1e293b" strokeWidth="2" />
+      <ellipse cx="12" cy="18" rx="3.5" ry="4.5" fill="#1e293b" />
+      <ellipse cx="24" cy="18" rx="3.5" ry="4.5" fill="#1e293b" />
+      <circle cx="18" cy="25" r="2" fill="#1e293b" />
+    </svg>
   )
 }
 

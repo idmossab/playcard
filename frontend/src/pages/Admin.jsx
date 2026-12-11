@@ -61,7 +61,7 @@ function AdminLayout({ session, onLogout }) {
 
   return (
     <div className="cashier">
-      <TopBar title="Panda Land - Admin" username={session.username} onLogout={onLogout} />
+      <TopBar station="Admin" username={session.username} onLogout={onLogout} />
       <Tabs tabs={TABS} current={tab} onChoose={setTab} />
       <main className="cashier-content">
         <TabContent tab={tab} username={session.username} />
