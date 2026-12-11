@@ -1,6 +1,7 @@
-// Panda Land - machine card reader, step E3.
-// Connects to Wi-Fi, checks its key with the backend, and on each card tap asks the
-// backend to pay one game (POST /api/machine/tap). If paid, it sends the coin pulse.
+// Panda Land - card reader, step E4. One program for two devices (DEVICE_MODE in config.h):
+// - MODE_MACHINE: each tap pays one game (POST /api/machine/tap); if paid, the coin pulse.
+// - MODE_CINEMA_DOOR: each tap pays the cinema (POST /api/cinema/tap); if paid, the door opens.
+// Both connect to Wi-Fi and check their key with the backend first.
 
 #include <Arduino.h>
 #include <SPI.h>               // the bus the card reader uses
@@ -14,7 +15,15 @@
 #include <ArduinoJson.h>       // reading and writing JSON
 #include <Preferences.h>       // small values saved in flash (NVS), kept after a power cut
 
-#include "config.h"            // Wi-Fi name, backend address, device key (copy of config.example.h)
+// The two kinds of device. config.h chooses one with DEVICE_MODE.
+#define MODE_MACHINE 1
+#define MODE_CINEMA_DOOR 2
+
+#include "config.h"            // Wi-Fi name, backend address, device key, mode (copy of config.example.h)
+
+#ifndef DEVICE_MODE
+#error "config.h has no DEVICE_MODE: copy the new lines from config.example.h"
+#endif
 
 // ---------- Pins (GPIO numbers on the ESP32) ----------
 
@@ -33,6 +42,12 @@ const int PIN_OLED_SCL = 22;   // clock
 const int PIN_BUZZER = 25;
 const int PIN_COIN = 26;
 
+// The door lock relay (cinema door only). Like most relay boards, it is ON when its IN pin is LOW,
+// and OFF when IN is HIGH or not connected (so it stays OFF while the ESP32 restarts).
+const int PIN_DOOR_RELAY = 32;
+const int RELAY_ON = LOW;
+const int RELAY_OFF = HIGH;
+
 // ---------- Settings ----------
 
 const uint8_t OLED_ADDRESS = 0x3C;   // the I2C address of the screen
@@ -42,6 +57,8 @@ const int OLED_HEIGHT = 64;
 const unsigned long SHOW_RESULT_MS = 3000;     // how long a tap result stays on the screen
 const unsigned long SAME_CARD_PAUSE_MS = 5000; // the same card is ignored for this long: one tap = one game
 const unsigned long PULSE_MS = 100;            // length of the coin pulse
+const unsigned long DOOR_OPEN_MS = 5000;       // how long the door stays unlocked
+const unsigned long REMOVED_AFTER_MS = 1000;   // no card seen for this long = the card was removed
 
 const unsigned long WIFI_WAIT_MS = 15000;      // how long to wait for Wi-Fi at start
 const unsigned long CHECK_EVERY_MS = 30000;    // check the key with the backend every 30 seconds...
@@ -65,6 +82,7 @@ enum Status {
 struct TapAnswer {
   int code;        // HTTP status: 200, 402... or below 0 when there was no answer
   long balance;    // "balance" from the JSON (200 and 402)
+  long persons;    // "persons" from the JSON (cinema door, 200)
   String error;    // "error" from the JSON, e.g. "card_blocked"
 };
 
@@ -82,7 +100,12 @@ unsigned long lastCheckAt = 0;    // when we last asked the backend (millis)
 
 String lastUid = "";              // the last card we read
 unsigned long lastReadAt = 0;     // when we finished with it (millis)
+unsigned long lastSeenAt = 0;     // when the reader last saw that card (millis)
+bool cardRemoved = true;          // true once that card was away from the reader for 1 second
 bool showingResult = false;       // true while a tap result is on the screen
+
+bool doorOpen = false;            // true while the door relay is ON
+unsigned long doorOpenedAt = 0;   // when it was switched ON (millis)
 
 // ---------- Screen ----------
 
@@ -139,6 +162,24 @@ void coinPulse() {
   digitalWrite(PIN_COIN, HIGH);
   delay(PULSE_MS);
   digitalWrite(PIN_COIN, LOW);
+}
+
+// ---------- The door relay (cinema door) ----------
+
+// openDoor switches the relay ON. closeDoorWhenTime() switches it OFF 5 seconds later,
+// so the reader keeps working while the door is open.
+void openDoor() {
+  digitalWrite(PIN_DOOR_RELAY, RELAY_ON);
+  doorOpen = true;
+  doorOpenedAt = millis();
+}
+
+// closeDoorWhenTime switches the relay OFF when the door was open for DOOR_OPEN_MS.
+void closeDoorWhenTime() {
+  if (doorOpen && millis() - doorOpenedAt >= DOOR_OPEN_MS) {
+    digitalWrite(PIN_DOOR_RELAY, RELAY_OFF);
+    doorOpen = false;
+  }
 }
 
 // ---------- Wi-Fi ----------
@@ -272,11 +313,19 @@ String tapBody(const String &uid, const String &requestId) {
   return text;
 }
 
+// tapPath is the backend address for a tap: the machine one or the cinema door one.
+String tapPath() {
+  if (DEVICE_MODE == MODE_CINEMA_DOOR) {
+    return "/api/cinema/tap";
+  }
+  return "/api/machine/tap";
+}
+
 // postTap sends one tap and reads the answer. code < 0 means there was no answer.
 TapAnswer postTap(const String &uid, const String &requestId) {
-  TapAnswer answer = {-1, 0, ""};
+  TapAnswer answer = {-1, 0, 0, ""};
   HTTPClient http;
-  if (!beginRequest(http, "/api/machine/tap")) {
+  if (!beginRequest(http, tapPath())) {
     return answer;
   }
   http.addHeader("X-Device-Key", DEVICE_KEY);
@@ -287,10 +336,11 @@ TapAnswer postTap(const String &uid, const String &requestId) {
     JsonDocument doc;
     if (!deserializeJson(doc, http.getString())) {   // no error: read the two fields
       answer.balance = doc["balance"] | 0;
+      answer.persons = doc["persons"] | 0;
       answer.error = doc["error"] | "";
     }
   }
-  Serial.printf("POST /api/machine/tap %s %s -> %d\n", uid.c_str(), requestId.c_str(), answer.code);
+  Serial.printf("POST %s %s %s -> %d\n", tapPath().c_str(), uid.c_str(), requestId.c_str(), answer.code);
 
   http.end();
   return answer;
@@ -309,14 +359,26 @@ TapAnswer sendTap(const String &uid) {
   return answer;
 }
 
-// showTapAnswer shows the result, makes the sounds, and pulses the coin only on 200.
+// showPaid: the answer was 200. The machine gets its coin; the cinema door opens.
+void showPaid(const TapAnswer &answer) {
+  if (DEVICE_MODE == MODE_CINEMA_DOOR) {
+    String persons = String(answer.persons) + (answer.persons == 1 ? " person" : " persons");
+    showScreen(deviceName, "Welcome!", 2, persons);
+    okBeep();
+    openDoor();
+  } else {
+    showScreen(deviceName, "OK!", 2, "Balance: " + String(answer.balance));
+    okBeep();
+    coinPulse();
+  }
+}
+
+// showTapAnswer shows the result and makes the sounds. Only a 200 pays (pulse or door).
 void showTapAnswer(const TapAnswer &answer) {
   String balance = "Balance: " + String(answer.balance);
 
   if (answer.code == 200) {
-    showScreen(deviceName, "OK!", 2, balance);
-    okBeep();
-    coinPulse();
+    showPaid(answer);
   } else if (answer.code == 402) {
     showScreen(deviceName, "Not enough\npoints", 2, balance);
     errorBeeps();
@@ -325,6 +387,12 @@ void showTapAnswer(const TapAnswer &answer) {
     errorBeeps();
   } else if (answer.code == 404) {
     showScreen(deviceName, "Unknown\ncard", 2);
+    errorBeeps();
+  } else if (answer.code == 409 && answer.error == "hall_closed") {   // cinema door only
+    showScreen(deviceName, "Hall\nclosed", 2);
+    errorBeeps();
+  } else if (answer.code == 409 && answer.error == "after_closing") { // cinema door only
+    showScreen(deviceName, "Too late\ntoday", 2);
     errorBeeps();
   } else if (answer.code == 401) {
     status = BAD_KEY;
@@ -356,22 +424,48 @@ String uidToText(const byte *bytes, byte size) {
   return text;
 }
 
-// readCard returns the UID text of a card that was just tapped, or "" if there is none.
+// cardAnswers asks "is any card there?". A card we put to sleep with PICC_HaltA answers
+// only the "wake up" call (WUPA), not the normal "request" call (REQA), so we try both.
+bool cardAnswers() {
+  if (cardReader.PICC_IsNewCardPresent()) {    // REQA: a card that is not asleep
+    return true;
+  }
+  byte answer[2];                              // the card's short reply (ATQA), not used
+  byte answerSize = sizeof(answer);
+  MFRC522::StatusCode result = cardReader.PICC_WakeupA(answer, &answerSize);  // WUPA: also a sleeping card
+  return result == MFRC522::STATUS_OK || result == MFRC522::STATUS_COLLISION;  // COLLISION: 2 cards
+}
+
+// readCard returns the UID text of the card on the reader (new or already read), or "" if none.
 String readCard() {
-  if (!cardReader.PICC_IsNewCardPresent()) {   // is a card near the reader?
+  if (!cardAnswers()) {
     return "";
   }
   if (!cardReader.PICC_ReadCardSerial()) {     // read its UID
     return "";
   }
   String uid = uidToText(cardReader.uid.uidByte, cardReader.uid.size);
-  cardReader.PICC_HaltA();                     // tell the card we are done with it
+  cardReader.PICC_HaltA();                     // put the card to sleep: we are done with it
   return uid;
 }
 
-// isRepeat says if this is the same card as last time, less than 5 seconds ago.
+// noteRemoved: no card is on the reader now. After 1 second without the last card,
+// it counts as removed.
+void noteRemoved() {
+  if (millis() - lastSeenAt >= REMOVED_AFTER_MS) {
+    cardRemoved = true;
+  }
+}
+
+// isRepeat says if this card must be ignored: the same card as last time that was not
+// removed from the reader yet, or that came back less than 5 seconds after its tap.
+// A different card is never a repeat.
 bool isRepeat(const String &uid) {
-  return uid == lastUid && millis() - lastReadAt < SAME_CARD_PAUSE_MS;
+  if (uid != lastUid) {
+    return false;
+  }
+  lastSeenAt = millis();                       // the last card is still (or again) on the reader
+  return !cardRemoved || millis() - lastReadAt < SAME_CARD_PAUSE_MS;
 }
 
 // handleCard: one new card. Sends the tap only when the reader is READY.
@@ -390,6 +484,10 @@ void handleCard(const String &uid) {
 
 // setup runs once when the ESP32 starts.
 void setup() {
+  // The door relay first: OFF at once after any start or reset.
+  pinMode(PIN_DOOR_RELAY, OUTPUT);
+  digitalWrite(PIN_DOOR_RELAY, RELAY_OFF);
+
   Serial.begin(115200);
 
   pinMode(PIN_COIN, OUTPUT);
@@ -425,6 +523,8 @@ void loop() {
     checkConnection();
   }
 
+  closeDoorWhenTime();
+
   // After 3 seconds, the result screen goes back to the status screen.
   if (showingResult && millis() - lastReadAt >= SHOW_RESULT_MS) {
     showingResult = false;
@@ -432,8 +532,12 @@ void loop() {
   }
 
   String uid = readCard();
-  if (uid == "" || isRepeat(uid)) {
-    return;                      // no card, or the same card again too soon
+  if (uid == "") {
+    noteRemoved();
+    return;                      // no card
+  }
+  if (isRepeat(uid)) {
+    return;                      // the same card, not removed yet or too soon
   }
 
   lastUid = uid;
@@ -441,5 +545,7 @@ void loop() {
   // The 3-second screen and the 5-second pause start when the answer is shown,
   // not when the card was read (the request can take a few seconds).
   lastReadAt = millis();
+  lastSeenAt = millis();
+  cardRemoved = false;           // this card must leave the reader before it counts again
   showingResult = true;
 }

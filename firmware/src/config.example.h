@@ -15,5 +15,9 @@
 // In the hall: the PC on the local Wi-Fi, e.g. "http://192.168.1.10:8000".
 #define API_BASE_URL "https://your-tunnel.trycloudflare.com"
 
-// This reader's key, from the admin page (Devices). dev-machine-1 is machine-1 in the test data.
+// What this reader does: MODE_MACHINE (coin pulse) or MODE_CINEMA_DOOR (door lock).
+#define DEVICE_MODE MODE_MACHINE
+
+// This reader's key, from the admin page (Devices). It must be a device of the same kind:
+// test data: "dev-machine-1" (machine-1) or "dev-cinema-door" (cinema-door).
 #define DEVICE_KEY "dev-machine-1"
