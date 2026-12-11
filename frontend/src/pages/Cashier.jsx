@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { apiWithToken, clearSession, loadSession, onLoggedOut } from '../auth.js'
 import SearchTab from './cashier/SearchTab.jsx'
 import SellTab from './cashier/SellTab.jsx'
 import SessionTab from './cashier/SessionTab.jsx'
 import TopUpTab from './cashier/TopUpTab.jsx'
-import { LoginForm, Tabs, TopBar } from './staff.jsx'
+import { ChangePasswordPage, LoginForm, Tabs, TopBar } from './staff.jsx'
 
 // The 4 tabs of the cashier screen. The forms come in later steps.
 const TABS = [
@@ -53,8 +54,11 @@ function savedCashierSession() {
 }
 
 // CashierLayout is the screen after login: top bar, tabs, and the open tab.
+// At /cashier/password the main area shows the "Change password" page instead of a tab.
 function CashierLayout({ session, onLogout }) {
   const [tab, setTab] = useState('sell')
+  const navigate = useNavigate()
+  const onPasswordPage = useLocation().pathname === '/cashier/password'
   const [topUpUid, setTopUpUid] = useState('') // the card the Search tab sends to the Top up tab
 
   // Check the token is still good when the layout opens and at each tab change.
@@ -64,9 +68,13 @@ function CashierLayout({ session, onLogout }) {
   }, [tab])
 
   // chooseTab: a click on a tab. The Top up tab opened this way starts empty.
+  // From the password page it goes back to /cashier.
   function chooseTab(id) {
     setTopUpUid('')
     setTab(id)
+    if (onPasswordPage) {
+      navigate('/cashier')
+    }
   }
 
   // openTopUp: the "Top up" button of a card in the Search tab. Opens Top up with this card.
@@ -77,10 +85,14 @@ function CashierLayout({ session, onLogout }) {
 
   return (
     <div className="cashier">
-      <TopBar station="Cashier" username={session.username} onLogout={onLogout} />
-      <Tabs tabs={TABS} current={tab} onChoose={chooseTab} />
+      <TopBar station="Cashier" username={session.username} passwordPath="/cashier/password" onLogout={onLogout} />
+      <Tabs tabs={TABS} current={onPasswordPage ? null : tab} onChoose={chooseTab} />
       <main className="cashier-content">
-        <TabContent tab={tab} topUpUid={topUpUid} onTopUp={openTopUp} />
+        {onPasswordPage ? (
+          <ChangePasswordPage homePath="/cashier" onLogout={onLogout} />
+        ) : (
+          <TabContent tab={tab} topUpUid={topUpUid} onTopUp={openTopUp} />
+        )}
       </main>
     </div>
   )

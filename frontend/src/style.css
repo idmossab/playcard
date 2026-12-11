@@ -1214,32 +1214,32 @@ h1 {
 }
 
 .inline-form input,
-.password-box input {
+.password-card input {
   font: inherit;
   padding: 0.3rem 0.5rem;
   border: 1px solid #bbb;
   border-radius: 0.4rem;
 }
 
-/* "Change my password": a small box under the top bar, on the right. */
-.password-box {
-  width: 360px;
-  margin: 0.8rem 1.5rem 0 auto;
+/* The "Change password" page: one white card, about 480px wide. */
+.password-card {
+  max-width: 480px;
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
-  padding: 1rem 1.2rem;
-  background: #fff;
-  border: 1px solid #ddd;
-  border-radius: 0.5rem;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
+  gap: 0.8rem;
 }
 
-.password-box h3 {
+.password-card > button {
+  align-self: flex-start;
+}
+
+.password-help {
   margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-soft);
 }
 
-.password-box label {
+.password-card label {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
@@ -1341,8 +1341,7 @@ h1 {
   }
 
   .report-controls,
-  .reports-tab .message,
-  .password-box {
+  .reports-tab .message {
     display: none;
   }
 }
@@ -1645,13 +1644,10 @@ h1 {
   color: var(--text-soft);
 }
 
-.admin-main > h1 {
+.admin-main > h1,
+.page-title {
   margin: 0.6rem 0 1.5rem;
   font-size: 2.2rem;
-}
-
-.admin .password-box {
-  margin: 0 0 1.5rem auto;
 }
 
 /* On a small screen the sidebar goes on top. */

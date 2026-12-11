@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { apiWithToken, loadSession, onLoggedOut } from '../auth.js'
 import CardsTab from './admin/CardsTab.jsx'
 import DevicesTab from './admin/DevicesTab.jsx'
 import ReportsTab from './admin/ReportsTab.jsx'
 import SettingsTab from './admin/SettingsTab.jsx'
 import UsersTab from './admin/UsersTab.jsx'
-import { ChangePasswordBox, LoginForm, PandaLogo, logOut } from './staff.jsx'
+import { ChangePasswordPage, LoginForm, PandaLogo, logOut } from './staff.jsx'
 
 // The 5 tabs of the admin screen, shown as links in the sidebar.
 const TABS = [
@@ -50,9 +51,11 @@ function savedAdminSession() {
 }
 
 // AdminLayout is the screen after login: the sidebar on the left, the open tab on the right.
+// At /admin/password the right side shows the "Change password" page instead of a tab.
 function AdminLayout({ session, onLogout }) {
   const [tab, setTab] = useState('settings')
-  const [changing, setChanging] = useState(false) // true: the "Change password" box is open
+  const navigate = useNavigate()
+  const onPasswordPage = useLocation().pathname === '/admin/password'
 
   // Check the token is still good when the layout opens and at each tab change.
   useEffect(() => {
@@ -61,21 +64,34 @@ function AdminLayout({ session, onLogout }) {
 
   const current = TABS.find((t) => t.id === tab)
 
+  // chooseTab: a click on a sidebar link. From the password page it goes back to /admin.
+  function chooseTab(id) {
+    setTab(id)
+    if (onPasswordPage) {
+      navigate('/admin')
+    }
+  }
+
   // "cashier" too: the admin page reuses the staff buttons and messages.
   return (
     <div className="cashier admin">
       <Sidebar
-        current={tab}
-        onChoose={setTab}
+        current={onPasswordPage ? null : tab}
+        onChoose={chooseTab}
         username={session.username}
-        onChangePassword={() => setChanging(true)}
+        onChangePassword={() => navigate('/admin/password')}
         onLogout={() => logOut(onLogout)}
       />
       <main className="admin-main">
-        {changing && <ChangePasswordBox onClose={() => setChanging(false)} onLogout={onLogout} />}
-        <div className="breadcrumb">Administration / {current.label}</div>
-        <h1>{current.label}</h1>
-        <TabContent tab={tab} username={session.username} />
+        {onPasswordPage ? (
+          <ChangePasswordPage homePath="/admin" onLogout={onLogout} />
+        ) : (
+          <>
+            <div className="breadcrumb">Administration / {current.label}</div>
+            <h1 className="page-title">{current.label}</h1>
+            <TabContent tab={tab} username={session.username} />
+          </>
+        )}
       </main>
     </div>
   )

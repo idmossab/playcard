@@ -12,8 +12,10 @@ export default function App() {
       <Route path="/" element={<Home />} />
       <Route path="/tv" element={<Tv />} />
       <Route path="/cashier" element={<Cashier />} />
+      <Route path="/cashier/password" element={<Cashier />} />
       <Route path="/zone" element={<Zone />} />
       <Route path="/admin" element={<Admin />} />
+      <Route path="/admin/password" element={<Admin />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   )

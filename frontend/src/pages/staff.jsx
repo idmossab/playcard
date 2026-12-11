@@ -1,6 +1,7 @@
 // Pieces shared by the staff pages (Cashier and Admin): login form, top bar, tabs.
 
 import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { apiPost } from '../api.js'
 import { apiWithToken, authHeader, clearSession, saveSession } from '../auth.js'
 import { MessageBox } from './cashier/common.jsx'
@@ -72,27 +73,24 @@ export async function logOut(onLogout) {
 }
 
 // TopBar shows the logo, "Panda Land - <station>", who is logged in, and the buttons.
-// "Change password" opens a small box under the bar.
-export function TopBar({ station, username, onLogout }) {
-  const [changing, setChanging] = useState(false)
+// "Change password" opens the password page of this station (passwordPath).
+export function TopBar({ station, username, passwordPath, onLogout }) {
+  const navigate = useNavigate()
 
   return (
-    <>
-      <header className="cashier-top">
-        <span className="cashier-title">
-          <PandaLogo />
-          <span className="brand-name">Panda Land</span> - {station}
-        </span>
-        <span className="cashier-user">{username}</span>
-        <button className="outline" onClick={() => setChanging(true)}>
-          Change password
-        </button>
-        <button className="outline" onClick={() => logOut(onLogout)}>
-          Log out
-        </button>
-      </header>
-      {changing && <ChangePasswordBox onClose={() => setChanging(false)} onLogout={onLogout} />}
-    </>
+    <header className="cashier-top">
+      <span className="cashier-title">
+        <PandaLogo />
+        <span className="brand-name">Panda Land</span> - {station}
+      </span>
+      <span className="cashier-user">{username}</span>
+      <button className="outline" onClick={() => navigate(passwordPath)}>
+        Change password
+      </button>
+      <button className="outline" onClick={() => logOut(onLogout)}>
+        Log out
+      </button>
+    </header>
   )
 }
 
@@ -110,15 +108,33 @@ export function PandaLogo() {
   )
 }
 
-// ChangePasswordBox lets any staff change their own password.
+// ChangePasswordPage lets any staff change their own password (/admin/password, /cashier/password).
+// homePath: where Cancel goes when there is no previous page (a direct link).
 // After a change the backend removes all my tokens, so the page must log in again.
-export function ChangePasswordBox({ onClose, onLogout }) {
+export function ChangePasswordPage({ homePath, onLogout }) {
+  const navigate = useNavigate()
+  const location = useLocation()
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [repeat, setRepeat] = useState('')
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false) // true after the change: only "Log in again" is left
+
+  // cancel goes back to the previous page. key "default" means this page was opened first.
+  function cancel() {
+    if (location.key === 'default') {
+      navigate(homePath)
+    } else {
+      navigate(-1)
+    }
+  }
+
+  // logInAgain leaves this page first, so after the login the normal screen opens.
+  function logInAgain() {
+    navigate(homePath)
+    onLogout()
+  }
 
   // save checks the two new passwords here, then sends the change.
   async function save(event) {
@@ -155,40 +171,42 @@ export function ChangePasswordBox({ onClose, onLogout }) {
     }
   }
 
-  if (done) {
-    return (
-      <div className="password-box">
-        <MessageBox message={message} />
-        <button onClick={onLogout}>Log in again</button>
-      </div>
-    )
-  }
-
   return (
-    <form className="password-box" onSubmit={save}>
-      <h3>Change my password</h3>
-      <label>
-        Old password
-        <input type="password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} autoFocus />
-      </label>
-      <label>
-        New password
-        <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
-      </label>
-      <label>
-        Repeat new password
-        <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
-      </label>
-      <MessageBox message={message} />
-      <div className="password-buttons">
-        <button type="submit" disabled={busy || oldPassword === '' || newPassword === ''}>
-          Save
-        </button>
-        <button type="button" className="secondary" onClick={onClose} disabled={busy}>
-          Cancel
-        </button>
-      </div>
-    </form>
+    <>
+      <div className="breadcrumb">Account / Change password</div>
+      <h1 className="page-title">Change password</h1>
+      {done ? (
+        <div className="admin-card password-card">
+          <MessageBox message={message} />
+          <button onClick={logInAgain}>Log in again</button>
+        </div>
+      ) : (
+        <form className="admin-card password-card" onSubmit={save}>
+          <label>
+            Old password
+            <input type="password" value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} autoFocus />
+          </label>
+          <label>
+            New password
+            <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+          </label>
+          <label>
+            Repeat new password
+            <input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+          </label>
+          <p className="password-help">At least 8 characters.</p>
+          <MessageBox message={message} />
+          <div className="password-buttons">
+            <button type="submit" disabled={busy || oldPassword === '' || newPassword === ''}>
+              Save
+            </button>
+            <button type="button" className="outline" onClick={cancel} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </>
   )
 }
 
