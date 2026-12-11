@@ -1208,3 +1208,143 @@ h1 {
     display: none;
   }
 }
+
+/* ---------- Home page (/): the staff workspace ---------- */
+
+.home {
+  min-height: 100vh;
+  background: #fbfcfd;
+  color: #1e293b;
+}
+
+.home-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 2rem;
+  border-bottom: 1px solid #d5dbe1;
+  background: #fff;
+}
+
+.home-brand,
+.home-user {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  font-size: 1.4rem;
+  font-weight: bold;
+}
+
+.home-user {
+  font-size: 1.1rem;
+  font-weight: normal;
+}
+
+.home-avatar {
+  width: 2.6rem;
+  height: 2.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #b2e0dc;
+  font-weight: bold;
+}
+
+.home-main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+  text-align: center;
+}
+
+.home-title {
+  margin: 0;
+  font-size: 3rem;
+}
+
+.home-subtitle {
+  margin: 0.6rem 0 3rem;
+  font-size: 1.3rem;
+  color: #475569;
+}
+
+.station-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1.5rem;
+  text-align: left;
+}
+
+@media (max-width: 700px) {
+  .station-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.station-card {
+  display: flex;
+  align-items: center;
+  gap: 1.3rem;
+  padding: 1.5rem;
+  border: 1px solid #d5dbe1;
+  border-radius: 0.8rem;
+  background: #fff;
+  color: #334155;
+  text-decoration: none;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+.station-card:hover,
+.station-card:focus-visible {
+  border-color: #0f9488;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+
+.station-icon {
+  flex: none;
+  width: 5rem;
+  height: 5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.8rem;
+}
+
+.station-icon svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+.station-icon.teal {
+  background: #e3f5f2;
+  color: #0f9488;
+}
+
+.station-icon.orange {
+  background: #fff1e6;
+  color: #ea7a2c;
+}
+
+.station-icon.grey {
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.station-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.station-title {
+  font-size: 1.8rem;
+  font-weight: bold;
+  color: #1e293b;
+}
+
+.station-arrow {
+  font-size: 2rem;
+  color: #0f9488;
+}
