@@ -1,8 +1,8 @@
 # Panda Land - machine reader firmware
 
 ESP32 DevKit + RC522 card reader + SSD1306 OLED + buzzer.
-Step E2: Wi-Fi, then `GET /api/device/me` to check the device key; cards are read and shown
-(no tap request to the backend yet).
+Step E3: Wi-Fi, a key check with `GET /api/device/me`, and the **machine tap**:
+each card tap sends `POST /api/machine/tap`; if it is paid, the reader sends the coin pulse.
 
 ## Files
 
@@ -87,8 +87,10 @@ The result is `.pio/build/esp32dev/firmware.bin` (and `firmware.elf`), which `wo
 3. Press **F1** → **Wokwi: Start Simulator**. The circuit opens in a new tab.
 4. The screen shows "Panda Land", "Wi-Fi...", "Wi-Fi OK", then the device name (e.g. `machine-1`)
    and "Tap your card".
-5. Click the **RC522** reader in the circuit and pick a card: it is "tapped".
-   The UID appears on the screen and in the Serial monitor (bottom of the Wokwi tab), with one beep.
+5. Click the **RC522** reader in the circuit, choose a card, and press **Tap** (it shows the card
+   for half a second, like a real tap). Avoid the **Hold** switch for taps: a card kept on the reader
+   could be charged again every 5 seconds if the simulation does not keep it "halted" like a real card.
+   The Serial monitor (bottom of the Wokwi tab) shows each request and its answer code.
 
 What the screen shows when no card is on it:
 
@@ -99,7 +101,33 @@ What the screen shows when no card is on it:
 | "Out of service" | no answer, or another error (for example the tunnel runs but the backend is stopped) |
 | "No Wi-Fi" | not connected; it keeps trying |
 
-The reader asks the backend again every 10 seconds, so it comes back by itself.
+The reader checks its key again every 30 seconds (only when no card was read in the last 5 s),
+so it comes back by itself within about 30 seconds.
+
+## A tap
+
+1. The card is read. The same card is ignored for 5 seconds after its result (one tap = one game).
+2. Only when the reader is ready: `POST /api/machine/tap` with
+   `{"card_uid":"04:A1:B2:C3","request_id":"machine-1-482913057"}`.
+   The `request_id` is `<device name>-<counter>`. The counter is saved in flash (Preferences)
+   before each tap, so it is never reused, even after a power cut.
+3. No answer within 3 seconds: sent once more with the **same** `request_id`, so the backend
+   can not charge twice. Still nothing: "Out of service".
+4. The result stays 3 seconds:
+
+| Answer | Screen | Sound | Coin pulse |
+|---|---|---|---|
+| 200 | "OK!" + "Balance: N" | one short beep | yes: GPIO26 HIGH for 100 ms (the LED blinks) |
+| 402 | "Not enough points" + "Balance: N" | two low beeps | no |
+| 403 `card_blocked` | "Card blocked" | two low beeps | no |
+| 404 | "Unknown card" | two low beeps | no |
+| 401 | "Bad key" | two low beeps | no |
+| no answer | "Out of service" | two low beeps | no |
+| other | "Error N" | two low beeps | no |
+
+**Wokwi starts with empty flash at each run**, so the saved counter is lost when the simulation
+restarts. A counter that was never saved starts at a random number (not 0), so a restarted
+simulation (or a new ESP32 with the same key) does not reuse old `request_id`s.
 
 ## Choose the card UID
 

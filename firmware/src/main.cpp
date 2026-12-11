@@ -1,6 +1,6 @@
-// Panda Land - machine card reader, step E2.
-// Connects to Wi-Fi, asks the backend who this reader is (GET /api/device/me),
-// and reads cards like in E1 (no tap request to the backend yet).
+// Panda Land - machine card reader, step E3.
+// Connects to Wi-Fi, checks its key with the backend, and on each card tap asks the
+// backend to pay one game (POST /api/machine/tap). If paid, it sends the coin pulse.
 
 #include <Arduino.h>
 #include <SPI.h>               // the bus the card reader uses
@@ -8,10 +8,11 @@
 #include <MFRC522.h>           // the RC522 card reader
 #include <Adafruit_GFX.h>      // drawing text on the screen
 #include <Adafruit_SSD1306.h>  // the SSD1306 OLED screen
-#include <WiFi.h>              // Wi-Fi
-#include <WiFiClientSecure.h>  // https connections
+#include <WiFi.h>              // Wi-Fi, and WiFiClient for http://
+#include <WiFiClientSecure.h>  // https://
 #include <HTTPClient.h>        // HTTP requests (GET, POST)
-#include <ArduinoJson.h>       // reading the JSON answers
+#include <ArduinoJson.h>       // reading and writing JSON
+#include <Preferences.h>       // small values saved in flash (NVS), kept after a power cut
 
 #include "config.h"            // Wi-Fi name, backend address, device key (copy of config.example.h)
 
@@ -28,7 +29,7 @@ const int PIN_SPI_MISO = 19;   // data from the reader to the ESP32
 const int PIN_OLED_SDA = 21;   // data
 const int PIN_OLED_SCL = 22;   // clock
 
-// Buzzer and the coin pulse to the machine (the LED stands for it, used in a later step)
+// Buzzer, and the coin pulse to the machine (an LED in Wokwi)
 const int PIN_BUZZER = 25;
 const int PIN_COIN = 26;
 
@@ -38,42 +39,56 @@ const uint8_t OLED_ADDRESS = 0x3C;   // the I2C address of the screen
 const int OLED_WIDTH = 128;          // pixels
 const int OLED_HEIGHT = 64;
 
-const unsigned long SHOW_CARD_MS = 2000;       // how long the UID stays on the screen
-const unsigned long SAME_CARD_PAUSE_MS = 2000; // the same card is ignored for this long
-const unsigned int BEEP_HZ = 2000;             // beep pitch
-const unsigned long BEEP_MS = 100;             // beep length
+const unsigned long SHOW_RESULT_MS = 3000;     // how long a tap result stays on the screen
+const unsigned long SAME_CARD_PAUSE_MS = 5000; // the same card is ignored for this long: one tap = one game
+const unsigned long PULSE_MS = 100;            // length of the coin pulse
 
 const unsigned long WIFI_WAIT_MS = 15000;      // how long to wait for Wi-Fi at start
-const unsigned long CHECK_EVERY_MS = 10000;    // ask the backend again every 10 seconds
-const int HTTP_TIMEOUT_MS = 5000;              // give up on an answer after 5 seconds
+const unsigned long CHECK_EVERY_MS = 30000;    // check the key with the backend every 30 seconds...
+const unsigned long QUIET_BEFORE_CHECK_MS = 5000; // ...but only if no card was read in the last 5 seconds
+const int HTTP_TIMEOUT_MS = 3000;              // give up on an answer after 3 seconds
+
+const char *PREFS_SPACE = "panda";             // our folder in the saved settings (NVS)
+const char *COUNTER_KEY = "tapCounter";        // the name of the saved tap counter
 
 // ---------- The state of the reader ----------
 
-// Status says if the reader can work. The screen shows it when no card is on it.
+// Status says if the reader can work. The screen shows it when no result is on it.
 enum Status {
   NO_WIFI,         // not connected to Wi-Fi
   OUT_OF_SERVICE,  // Wi-Fi OK, but no good answer from the backend
   BAD_KEY,         // the backend does not know DEVICE_KEY (or the device is switched off)
-  READY            // the backend knows us: cards can be used
+  READY            // the backend knows us: taps can be sent
+};
+
+// TapAnswer is what the backend said about one tap.
+struct TapAnswer {
+  int code;        // HTTP status: 200, 402... or below 0 when there was no answer
+  long balance;    // "balance" from the JSON (200 and 402)
+  String error;    // "error" from the JSON, e.g. "card_blocked"
 };
 
 // ---------- The parts and what the program remembers ----------
 
 MFRC522 cardReader(PIN_RFID_SS, PIN_RFID_RST);
 Adafruit_SSD1306 screen(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);  // -1: the screen has no reset pin
+Preferences prefs;
+WiFiClient plainClient;           // used for http:// addresses
+WiFiClientSecure secureClient;    // used for https:// addresses
 
 Status status = NO_WIFI;
 String deviceName = "";           // from the backend, e.g. "machine-1"
 unsigned long lastCheckAt = 0;    // when we last asked the backend (millis)
 
 String lastUid = "";              // the last card we read
-unsigned long lastReadAt = 0;     // when we read it (millis)
-bool showingCard = false;         // true while a UID is on the screen
+unsigned long lastReadAt = 0;     // when we finished with it (millis)
+bool showingResult = false;       // true while a tap result is on the screen
 
 // ---------- Screen ----------
 
-// showScreen clears the screen and writes a small title and a bigger message under it.
-void showScreen(const String &title, const String &message, int messageSize) {
+// showScreen clears the screen and writes a small title, a bigger message, and a small footer.
+// A "\n" in the message starts a new line (size 2 fits about 10 letters per line).
+void showScreen(const String &title, const String &message, int messageSize, const String &footer = "") {
   screen.clearDisplay();
   screen.setTextColor(SSD1306_WHITE);
 
@@ -82,8 +97,12 @@ void showScreen(const String &title, const String &message, int messageSize) {
   screen.println(title);
 
   screen.setTextSize(messageSize);
-  screen.setCursor(0, 24);
+  screen.setCursor(0, 16);
   screen.println(message);
+
+  screen.setTextSize(1);
+  screen.setCursor(0, 54);     // the last line of the screen
+  screen.println(footer);
 
   screen.display();            // nothing appears until display() is called
 }
@@ -91,20 +110,41 @@ void showScreen(const String &title, const String &message, int messageSize) {
 // showStatus shows what the reader is waiting for, from the current status.
 void showStatus() {
   if (status == READY) {
-    showScreen(deviceName, "Tap your card", 2);
+    showScreen(deviceName, "Tap your\ncard", 2);
   } else if (status == BAD_KEY) {
     showScreen("Panda Land", "Bad key", 2);
   } else if (status == OUT_OF_SERVICE) {
-    showScreen("Panda Land", "Out of service", 2);
+    showScreen("Panda Land", "Out of\nservice", 2);
   } else {
     showScreen("Panda Land", "No Wi-Fi", 2);
   }
 }
 
+// ---------- Sounds and the coin pulse ----------
+
+// okBeep: one short high beep. tone() returns at once; the sound stops by itself.
+void okBeep() {
+  tone(PIN_BUZZER, 2000, 100);
+}
+
+// errorBeeps: two low beeps. Here we wait between them, so the two can be heard.
+void errorBeeps() {
+  tone(PIN_BUZZER, 400, 150);
+  delay(250);
+  tone(PIN_BUZZER, 400, 150);
+}
+
+// coinPulse tells the machine "a coin was inserted": the pin is HIGH for 100 ms, then LOW.
+void coinPulse() {
+  digitalWrite(PIN_COIN, HIGH);
+  delay(PULSE_MS);
+  digitalWrite(PIN_COIN, LOW);
+}
+
 // ---------- Wi-Fi ----------
 
 // connectWiFi starts the Wi-Fi and waits up to 15 seconds for it, showing "Wi-Fi..." meanwhile.
-// It returns true when connected. If not, the ESP32 keeps trying by itself in the background.
+// It returns true when connected. If not, checkConnection() keeps trying later.
 bool connectWiFi() {
   showScreen("Panda Land", "Wi-Fi...", 2);
   WiFi.mode(WIFI_STA);                     // STA = a normal Wi-Fi client, like a phone
@@ -117,7 +157,26 @@ bool connectWiFi() {
   return WiFi.status() == WL_CONNECTED;
 }
 
-// ---------- Backend ----------
+// ---------- HTTP ----------
+
+// beginRequest prepares a request to API_BASE_URL + path, with a 3-second timeout.
+// http:// uses a plain WiFiClient (the hall's local Wi-Fi), https:// uses WiFiClientSecure.
+bool beginRequest(HTTPClient &http, const String &path) {
+  String url = String(API_BASE_URL) + path;
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+
+  if (url.startsWith("https://")) {
+    // FOR TESTS ONLY: setInsecure() accepts any server certificate, so a fake server
+    // could pretend to be ours. Fine for a temporary test tunnel, never for the real hall.
+    secureClient.setInsecure();
+    secureClient.setHandshakeTimeout(HTTP_TIMEOUT_MS / 1000);   // in seconds
+    return http.begin(secureClient, url);
+  }
+  return http.begin(plainClient, url);
+}
+
+// ---------- Backend: who am I? ----------
 
 // readDeviceName reads {"ok":true,"name":"machine-1",...} and keeps the name.
 // It returns false if the text is not JSON.
@@ -133,19 +192,9 @@ bool readDeviceName(const String &body) {
 }
 
 // askWhoAmI calls GET /api/device/me with our key, and returns the new status.
-// On 200 it also saves the device name from the JSON answer.
 Status askWhoAmI() {
-  // WiFiClientSecure does the https part (encryption).
-  // FOR TESTS ONLY: setInsecure() accepts any server certificate, so a fake server
-  // could pretend to be ours. Fine for a temporary test tunnel, never for the real hall.
-  WiFiClientSecure secureClient;
-  secureClient.setInsecure();
-
   HTTPClient http;
-  http.setConnectTimeout(HTTP_TIMEOUT_MS);
-  http.setTimeout(HTTP_TIMEOUT_MS);
-  String url = String(API_BASE_URL) + "/api/device/me";
-  if (!http.begin(secureClient, url)) {
+  if (!beginRequest(http, "/api/device/me")) {
     return OUT_OF_SERVICE;                 // the address in config.h is not a valid URL
   }
   http.addHeader("X-Device-Key", DEVICE_KEY);
@@ -164,7 +213,7 @@ Status askWhoAmI() {
 }
 
 // checkConnection finds the new status: no Wi-Fi, or the backend's answer.
-// It redraws the screen, unless a card UID is on it (that screen ends by itself).
+// It redraws the screen, unless a tap result is on it (that screen ends by itself).
 void checkConnection() {
   if (WiFi.status() != WL_CONNECTED) {
     status = NO_WIFI;
@@ -173,12 +222,124 @@ void checkConnection() {
     status = askWhoAmI();
   }
   lastCheckAt = millis();
-  if (!showingCard) {
+  if (!showingResult) {
     showStatus();
   }
 }
 
-// ---------- Card reader (as in E1) ----------
+// timeToCheck: 30 seconds since the last check, and no card in the last 5 seconds,
+// so the check never makes a child wait.
+bool timeToCheck() {
+  return millis() - lastCheckAt >= CHECK_EVERY_MS && millis() - lastReadAt >= QUIET_BEFORE_CHECK_MS;
+}
+
+// ---------- The request_id counter ----------
+
+// firstCounter is used once, when no counter was ever saved (a new ESP32, or erased flash).
+// It starts at a random number instead of 0: if this reader's flash was erased, its old
+// request_ids are still in the backend, and starting again at 0 would reuse them.
+// The backend answers a reused request_id with "OK" without charging: a free game.
+unsigned long firstCounter() {
+  return (esp_random() ^ micros()) % 1000000000UL;   // mix two unpredictable numbers, 9 digits max
+}
+
+// nextRequestId adds 1 to the saved counter and returns "<device name>-<counter>",
+// e.g. "machine-1-000127". The counter is saved BEFORE the tap is sent, so even after
+// a power cut the next tap gets a new number.
+String nextRequestId() {
+  unsigned long counter;
+  if (prefs.isKey(COUNTER_KEY)) {
+    counter = prefs.getULong(COUNTER_KEY) + 1;
+  } else {
+    counter = firstCounter();
+  }
+  prefs.putULong(COUNTER_KEY, counter);
+
+  char requestId[64];
+  snprintf(requestId, sizeof(requestId), "%s-%06lu", deviceName.c_str(), counter);  // %06lu: at least 6 digits
+  return String(requestId);
+}
+
+// ---------- Backend: the tap ----------
+
+// tapBody writes {"card_uid":"04:A1:B2:C3","request_id":"machine-1-000127"}.
+String tapBody(const String &uid, const String &requestId) {
+  JsonDocument doc;
+  doc["card_uid"] = uid;
+  doc["request_id"] = requestId;
+  String text;
+  serializeJson(doc, text);
+  return text;
+}
+
+// postTap sends one tap and reads the answer. code < 0 means there was no answer.
+TapAnswer postTap(const String &uid, const String &requestId) {
+  TapAnswer answer = {-1, 0, ""};
+  HTTPClient http;
+  if (!beginRequest(http, "/api/machine/tap")) {
+    return answer;
+  }
+  http.addHeader("X-Device-Key", DEVICE_KEY);
+  http.addHeader("Content-Type", "application/json");
+
+  answer.code = http.POST(tapBody(uid, requestId));
+  if (answer.code > 0) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, http.getString())) {   // no error: read the two fields
+      answer.balance = doc["balance"] | 0;
+      answer.error = doc["error"] | "";
+    }
+  }
+  Serial.printf("POST /api/machine/tap %s %s -> %d\n", uid.c_str(), requestId.c_str(), answer.code);
+
+  http.end();
+  return answer;
+}
+
+// sendTap sends the tap, and once more with the SAME request_id if there was no answer.
+// If the first one did reach the backend, the backend sees the same request_id
+// and does not charge the card a second time.
+TapAnswer sendTap(const String &uid) {
+  String requestId = nextRequestId();
+  TapAnswer answer = postTap(uid, requestId);
+  if (answer.code < 0) {
+    Serial.println("No answer: trying once more");
+    answer = postTap(uid, requestId);
+  }
+  return answer;
+}
+
+// showTapAnswer shows the result, makes the sounds, and pulses the coin only on 200.
+void showTapAnswer(const TapAnswer &answer) {
+  String balance = "Balance: " + String(answer.balance);
+
+  if (answer.code == 200) {
+    showScreen(deviceName, "OK!", 2, balance);
+    okBeep();
+    coinPulse();
+  } else if (answer.code == 402) {
+    showScreen(deviceName, "Not enough\npoints", 2, balance);
+    errorBeeps();
+  } else if (answer.code == 403 && answer.error == "card_blocked") {
+    showScreen(deviceName, "Card\nblocked", 2);
+    errorBeeps();
+  } else if (answer.code == 404) {
+    showScreen(deviceName, "Unknown\ncard", 2);
+    errorBeeps();
+  } else if (answer.code == 401) {
+    status = BAD_KEY;
+    showScreen("Panda Land", "Bad key", 2);
+    errorBeeps();
+  } else if (answer.code < 0) {
+    showScreen("Panda Land", "Out of\nservice", 2);
+    errorBeeps();
+  } else {
+    showScreen(deviceName, "Error " + String(answer.code), 2);
+    errorBeeps();
+  }
+}
+
+// ---------- Card reader ----------
 
 // uidToText turns the UID bytes into text like "04:A1:B2:C3":
 // two uppercase hex digits per byte, ":" between the bytes.
@@ -208,16 +369,21 @@ String readCard() {
   return uid;
 }
 
-// isRepeat says if this is the same card as last time, less than 2 seconds ago.
+// isRepeat says if this is the same card as last time, less than 5 seconds ago.
 bool isRepeat(const String &uid) {
   return uid == lastUid && millis() - lastReadAt < SAME_CARD_PAUSE_MS;
 }
 
-// ---------- Buzzer ----------
-
-// beep plays a short sound. tone() returns at once; the sound stops by itself.
-void beep() {
-  tone(PIN_BUZZER, BEEP_HZ, BEEP_MS);
+// handleCard: one new card. Sends the tap only when the reader is READY.
+void handleCard(const String &uid) {
+  Serial.println(uid);
+  if (status != READY) {
+    showStatus();                // No Wi-Fi / Out of service / Bad key
+    errorBeeps();
+    return;
+  }
+  showScreen(deviceName, "Wait...", 2);
+  showTapAnswer(sendTap(uid));
 }
 
 // ---------- Start and main loop ----------
@@ -227,7 +393,9 @@ void setup() {
   Serial.begin(115200);
 
   pinMode(PIN_COIN, OUTPUT);
-  digitalWrite(PIN_COIN, LOW);   // no coin pulse yet
+  digitalWrite(PIN_COIN, LOW);   // no coin pulse
+
+  prefs.begin(PREFS_SPACE, false);   // false = we can write, not only read
 
   // The screen: start I2C on our two pins, then the screen itself.
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
@@ -253,14 +421,13 @@ void setup() {
 
 // loop runs again and again, forever.
 void loop() {
-  // Every 10 seconds: check Wi-Fi and the backend again.
-  if (millis() - lastCheckAt >= CHECK_EVERY_MS) {
+  if (timeToCheck()) {
     checkConnection();
   }
 
-  // After 2 seconds, the UID screen goes back to the status screen.
-  if (showingCard && millis() - lastReadAt >= SHOW_CARD_MS) {
-    showingCard = false;
+  // After 3 seconds, the result screen goes back to the status screen.
+  if (showingResult && millis() - lastReadAt >= SHOW_RESULT_MS) {
+    showingResult = false;
     showStatus();
   }
 
@@ -270,10 +437,9 @@ void loop() {
   }
 
   lastUid = uid;
+  handleCard(uid);
+  // The 3-second screen and the 5-second pause start when the answer is shown,
+  // not when the card was read (the request can take a few seconds).
   lastReadAt = millis();
-  showingCard = true;
-
-  Serial.println(uid);
-  showScreen("Card", uid, 1);    // size 1: even a 7-byte UID fits on one line
-  beep();
+  showingResult = true;
 }

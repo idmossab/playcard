@@ -10,8 +10,9 @@
 // Wi-Fi channel: 6 in Wokwi (skips a 4-second search). 0 = search all channels (a real Wi-Fi).
 #define WIFI_CHANNEL 6
 
-// The backend, with no "/" at the end.
+// The backend, with no "/" at the end. http:// and https:// both work.
 // In Wokwi: the https://....trycloudflare.com address printed by cloudflared (see README.md).
+// In the hall: the PC on the local Wi-Fi, e.g. "http://192.168.1.10:8000".
 #define API_BASE_URL "https://your-tunnel.trycloudflare.com"
 
 // This reader's key, from the admin page (Devices). dev-machine-1 is machine-1 in the test data.
