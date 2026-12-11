@@ -18,6 +18,16 @@ const TYPE_LABELS = {
 // The 4 kinds of points spending, always shown (0 when nothing was spent).
 const SPENT_TYPES = ['machine', 'zone', 'cinema', 'extension']
 
+// Month names, to write "2026-12-11" as "11 December 2026".
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+// longDate turns the server's "YYYY-MM-DD" into "11 December 2026".
+// Only text is cut: no Date object, so no time zone can change the day.
+function longDate(day) {
+  const [year, month, date] = day.split('-')
+  return `${Number(date)} ${MONTHS[Number(month) - 1]} ${year}`
+}
+
 // The message for each error code of GET /api/reports/day.
 const REPORT_ERRORS = {
   bad_date: 'This date is not valid.',
@@ -56,13 +66,15 @@ export default function ReportsTab() {
   return (
     <div className="reports-tab">
       <form className="report-controls" onSubmit={show}>
-        <label>
-          Day (empty = today)
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <button type="submit">Show</button>
-        <button type="button" className="secondary" onClick={() => window.print()} disabled={report === null}>
-          Print
+        <label htmlFor="report-date">Date</label>
+        <input id="report-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <span className="hint">Leave blank for today</span>
+        <button type="submit" className="push-right">
+          Show
+        </button>
+        <button type="button" className="outline" onClick={() => window.print()} disabled={report === null}>
+          <PrinterIcon />
+          Print report
         </button>
       </form>
       <MessageBox message={message} />
@@ -75,27 +87,40 @@ export default function ReportsTab() {
 function DayReport({ report }) {
   const spent = SPENT_TYPES.map((type) => [type, report.points_spent[type] || 0])
   return (
-    <div className="day-report">
-      <h2>Panda Land - Report for {report.date}</h2>
-      <div className="report-money">Money today: {report.money_total} MAD</div>
-      <SmallTable title="Money by type" unit="MAD" rows={Object.entries(report.money_by_type)} />
-      <SmallTable title="Points spent" unit="points" rows={spent} />
-      <p>Bonus points given: {report.bonus_given}</p>
+    <div className="admin-card day-report">
+      <h2>Daily report</h2>
+      <div className="report-date">{longDate(report.date)}</div>
+      <div className="report-stats">
+        <Stat label="Money today" value={`${report.money_total} MAD`} />
+        <Stat label="Bonus points given" value={report.bonus_given} />
+        <Stat label="Ledger rows" value={report.rows} />
+      </div>
+      <SmallTable title="Points spent" unit="points" rows={spent} emptyText="Nothing spent" />
+      <SmallTable title="Money by type" unit="MAD" rows={Object.entries(report.money_by_type)} emptyText="No transactions" />
       <StaffTable staff={report.by_staff} />
-      <p>Ledger rows: {report.rows}</p>
+    </div>
+  )
+}
+
+// Stat is one big number with its label above.
+function Stat({ label, value }) {
+  return (
+    <div className="report-stat">
+      <span>{label}</span>
+      <strong>{value}</strong>
     </div>
   )
 }
 
 // SmallTable is a 2-column table: a type and an amount. rows is a list of [type, amount].
-function SmallTable({ title, unit, rows }) {
+function SmallTable({ title, unit, rows, emptyText }) {
   return (
     <>
       <h3>{title}</h3>
       {rows.length === 0 ? (
-        <p className="hint">Nothing.</p>
+        <div className="report-empty">{emptyText}</div>
       ) : (
-        <table className="tx-table report-table">
+        <table className="report-table">
           <tbody>
             {rows.map(([type, amount]) => (
               <tr key={type}>
@@ -118,9 +143,9 @@ function StaffTable({ staff }) {
     <>
       <h3>By staff</h3>
       {staff.length === 0 ? (
-        <p className="hint">Nothing.</p>
+        <div className="report-empty">No staff activity</div>
       ) : (
-        <table className="tx-table report-table">
+        <table className="report-table">
           <thead>
             <tr>
               <th>Username</th>
@@ -140,5 +165,14 @@ function StaffTable({ staff }) {
         </table>
       )}
     </>
+  )
+}
+
+// PrinterIcon is the small printer on the "Print report" button.
+function PrinterIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z" />
+    </svg>
   )
 }

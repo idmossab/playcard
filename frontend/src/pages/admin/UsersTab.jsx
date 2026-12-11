@@ -4,6 +4,9 @@ import { MessageBox, errorMessage } from '../cashier/common.jsx'
 import { SHORT_PASSWORD, passwordTooShort } from '../staff.jsx'
 
 // The message for each error code of POST /api/users and POST /api/users/password.
+// The name shown for each role.
+const ROLE_NAMES = { admin: 'Admin', cashier: 'Cashier' }
+
 const USER_ERRORS = {
   username_taken: 'This username is already used.',
   bad_role: 'Please choose a role.',
@@ -56,7 +59,8 @@ export default function UsersTab({ myUsername }) {
   return (
     <div className="users-tab">
       <MessageBox message={message} />
-      <table className="tx-table users-table">
+      <h2>Directory</h2>
+      <table className="admin-table">
         <thead>
           <tr>
             <th>Username</th>
@@ -88,14 +92,18 @@ export default function UsersTab({ myUsername }) {
 function UserRow({ user, isMe, resetOpen, onOpenReset, onReset, onError }) {
   return (
     <Fragment>
-      <tr>
-        <td>{user.username}</td>
-        <td>{user.role}</td>
+      <tr className={isMe ? 'my-row' : ''}>
         <td>
-          {isMe ? (
-            <span className="hint">(you)</span>
-          ) : (
-            <button className="secondary" onClick={onOpenReset}>
+          <span className="user-name">
+            <span className="user-avatar">{user.username.charAt(0).toUpperCase()}</span>
+            {user.username}
+            {isMe && <span className="you-badge">You</span>}
+          </span>
+        </td>
+        <td>{ROLE_NAMES[user.role] || user.role}</td>
+        <td className="row-action">
+          {!isMe && (
+            <button className="outline small" onClick={onOpenReset}>
               Reset password
             </button>
           )}
@@ -152,6 +160,7 @@ function AddUserForm({ onAdded, onError }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState('cashier')
+  const [showPassword, setShowPassword] = useState(false) // the eye button shows the password
   const [busy, setBusy] = useState(false)
 
   // add checks the form here, then sends it.
@@ -178,26 +187,48 @@ function AddUserForm({ onAdded, onError }) {
   }
 
   return (
-    <form className="add-device" onSubmit={add}>
-      <h3>Add user</h3>
+    <form className="admin-card admin-form" onSubmit={add}>
+      <h2>Add user</h2>
       <label>
         Username
         <input value={username} onChange={(e) => setUsername(e.target.value)} />
       </label>
       <label>
         Password
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <span className="password-field">
+          <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button
+            type="button"
+            className="eye-button"
+            onClick={() => setShowPassword(!showPassword)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+          >
+            <EyeIcon />
+          </button>
+        </span>
       </label>
       <label>
         Role
         <select value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="cashier">cashier</option>
-          <option value="admin">admin</option>
+          <option value="cashier">Cashier</option>
+          <option value="admin">Admin</option>
         </select>
       </label>
-      <button type="submit" disabled={busy}>
-        Add
-      </button>
+      <div>
+        <button type="submit" disabled={busy}>
+          Add user
+        </button>
+      </div>
     </form>
+  )
+}
+
+// EyeIcon is the small eye drawn in the password field.
+function EyeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
   )
 }

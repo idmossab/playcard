@@ -63,17 +63,18 @@ export function LoginForm({ title, mayUse, refusedText, onLogin }) {
   )
 }
 
+// logOut ends the session on the server, then here (even if the server call fails),
+// then calls onLogout so the page shows the login form.
+export async function logOut(onLogout) {
+  await apiWithToken('POST', '/api/logout')
+  clearSession()
+  onLogout()
+}
+
 // TopBar shows the logo, "Panda Land - <station>", who is logged in, and the buttons.
 // "Change password" opens a small box under the bar.
 export function TopBar({ station, username, onLogout }) {
   const [changing, setChanging] = useState(false)
-
-  // logout ends the session on the server, then here, even if the server call fails.
-  async function logout() {
-    await apiWithToken('POST', '/api/logout')
-    clearSession()
-    onLogout()
-  }
 
   return (
     <>
@@ -86,7 +87,7 @@ export function TopBar({ station, username, onLogout }) {
         <button className="outline" onClick={() => setChanging(true)}>
           Change password
         </button>
-        <button className="outline" onClick={logout}>
+        <button className="outline" onClick={() => logOut(onLogout)}>
           Log out
         </button>
       </header>
@@ -111,7 +112,7 @@ export function PandaLogo() {
 
 // ChangePasswordBox lets any staff change their own password.
 // After a change the backend removes all my tokens, so the page must log in again.
-function ChangePasswordBox({ onClose, onLogout }) {
+export function ChangePasswordBox({ onClose, onLogout }) {
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [repeat, setRepeat] = useState('')

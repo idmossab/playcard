@@ -139,7 +139,6 @@ export default function SettingsTab() {
 
   return (
     <div className="settings-tab">
-      <h1>Settings</h1>
       <div className="settings-columns">
         <div className="settings-column">
           <PricesCard form={form} />
@@ -199,14 +198,11 @@ function SettingRow({ label, name, unit, form }) {
   )
 }
 
-// SettingsCard is one white card with an icon and a title.
-function SettingsCard({ icon, title, children }) {
+// SettingsCard is one white card with a title.
+function SettingsCard({ title, children }) {
   return (
     <section className="settings-card">
-      <h2>
-        {icon}
-        {title}
-      </h2>
+      <h2>{title}</h2>
       {children}
     </section>
   )
@@ -215,7 +211,7 @@ function SettingsCard({ icon, title, children }) {
 // PricesCard: the 3 simple prices, then the 6 zone packages in a small table.
 function PricesCard({ form }) {
   return (
-    <SettingsCard icon={<TagIcon />} title="Prices">
+    <SettingsCard title="Prices">
       <SettingRow label="Card price" name="card_price" unit="MAD" form={form} />
       <SettingRow label="Minimum top-up" name="min_topup" unit="MAD" form={form} />
       <SettingRow label="Cinema" name="cinema_price" unit="points" form={form} />
@@ -255,7 +251,7 @@ function PackageRow({ label, persons, form }) {
 // ZoneCard: places and timing in the play zone.
 function ZoneCard({ form }) {
   return (
-    <SettingsCard icon={<PeopleIcon />} title="Zone">
+    <SettingsCard title="Zone">
       <SettingRow label="Maximum children" name="zone_capacity" form={form} />
       <SettingRow label="End warning" name="warning_minutes" unit="min" form={form} />
       <SettingRow label="Extra time" name="grace_minutes" unit="min" form={form} />
@@ -266,7 +262,7 @@ function ZoneCard({ form }) {
 // CinemaCard: show length and seats.
 function CinemaCard({ form }) {
   return (
-    <SettingsCard icon={<FilmIcon />} title="Cinema">
+    <SettingsCard title="Cinema">
       <SettingRow label="Show length" name="cinema_minutes" unit="min" form={form} />
       <SettingRow label="Seats" name="cinema_capacity" form={form} />
     </SettingsCard>
@@ -276,7 +272,7 @@ function CinemaCard({ form }) {
 // BonusCard: the 2 levels of the first top-up bonus, in a table.
 function BonusCard({ form }) {
   return (
-    <SettingsCard icon={<GiftIcon />} title="First top-up bonus">
+    <SettingsCard title="First top-up bonus">
       <table className="settings-table">
         <thead>
           <tr>
@@ -306,7 +302,7 @@ function BonusCard({ form }) {
 // HoursCard: one row per day, with an "Opens" and a "Closes" time input.
 function HoursCard({ form }) {
   return (
-    <SettingsCard icon={<ClockIcon />} title="Opening hours">
+    <SettingsCard title="Opening hours">
       <table className="settings-table">
         <thead>
           <tr>
@@ -365,56 +361,10 @@ function HoursRow({ name, day, form }) {
 // OtherCard shows the settings this page does not know yet, with their key as the label.
 function OtherCard({ keys, form }) {
   return (
-    <SettingsCard icon={<TagIcon />} title="Other">
+    <SettingsCard title="Other">
       {keys.map((key) => (
         <SettingRow key={key} label={key} name={key} form={form} />
       ))}
     </SettingsCard>
-  )
-}
-
-// The card icons: small line drawings in the teal accent color (currentColor).
-function TagIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon" aria-hidden="true">
-      <path d="M3 12V4h8l10 10-8 8z" />
-      <circle cx="7.5" cy="8.5" r="1.5" />
-    </svg>
-  )
-}
-
-function PeopleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2.5.5 4 2.5 4 6" />
-    </svg>
-  )
-}
-
-function FilmIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon" aria-hidden="true">
-      <rect x="3" y="5" width="18" height="14" rx="1" />
-      <path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4" />
-    </svg>
-  )
-}
-
-function GiftIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon" aria-hidden="true">
-      <rect x="3" y="8" width="18" height="5" />
-      <path d="M5 13v8h14v-8M12 8v13M12 8c-2-4-6-4-6-1.5S10 8 12 8c2 0 6 1 6-1.5S14 4 12 8" />
-    </svg>
-  )
-}
-
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="card-icon" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
   )
 }

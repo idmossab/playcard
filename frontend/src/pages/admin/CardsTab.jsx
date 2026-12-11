@@ -59,22 +59,39 @@ export default function CardsTab() {
   }
 
   return (
-    <div className="search-tab">
-      <form className="search-form" onSubmit={search}>
-        <label>
-          Card UID or phone
-          <input value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
-        </label>
-        <button type="submit" disabled={busy || query.trim() === ''}>
-          {busy ? 'Searching…' : 'Search'}
-        </button>
+    <div className="cards-tab">
+      <form className="admin-card find-card" onSubmit={search}>
+        <h2>Find a card</h2>
+        <label htmlFor="card-query">Card UID or phone number</label>
+        <div className="find-line">
+          <input id="card-query" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+          <button type="submit" disabled={busy || query.trim() === ''}>
+            {busy ? 'Searching…' : 'Search'}
+          </button>
+        </div>
       </form>
 
+      <hr />
       <MessageBox message={message} />
 
+      {cards.length === 0 && message === null && <EmptyCards />}
       {cards.map((card) => (
         <AdminCardBox key={card.uid} card={card} onDone={done} onError={setMessage} />
       ))}
+    </div>
+  )
+}
+
+// EmptyCards is shown before the first search: a card picture and a short sentence.
+function EmptyCards() {
+  return (
+    <div className="empty-state">
+      <svg viewBox="0 0 56 36" width="110" height="70" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="1" y="1" width="54" height="34" rx="5" />
+        <rect x="8" y="13" width="10" height="8" rx="1.5" />
+        <path d="M38 12c2 3 2 9 0 12M42 9c3 5 3 13 0 18M46 6c4 7 4 17 0 24" strokeLinecap="round" />
+      </svg>
+      <p>Card details will appear here after a search.</p>
     </div>
   )
 }
@@ -98,7 +115,7 @@ function AdminCardBox({ card, onDone, onError }) {
   }
 
   return (
-    <div className="card-box">
+    <div className="admin-card card-box">
       <div className="card-box-head">
         <span className="card-number">#{card.number}</span>
         <span className={blocked ? 'card-status blocked' : 'card-status'}>{card.status}</span>

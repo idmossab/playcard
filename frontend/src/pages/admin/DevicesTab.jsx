@@ -5,6 +5,9 @@ import { MessageBox, errorMessage } from '../cashier/common.jsx'
 // The kinds of device the backend knows.
 const KINDS = ['machine', 'zone_door', 'cinema_door', 'cashier', 'tv']
 
+// The name shown for each kind.
+const KIND_NAMES = { machine: 'Machine', zone_door: 'Zone door', cinema_door: 'Cinema door', cashier: 'Cashier', tv: 'TV' }
+
 // The message for each error code of the device endpoints.
 const DEVICE_ERRORS = {
   name_taken: 'This name is already used by another device.',
@@ -100,14 +103,14 @@ export default function DevicesTab() {
 // DeviceTable is the list of devices, one row each.
 function DeviceTable({ devices, onUpdate, onNewKey, onError }) {
   return (
-    <table className="tx-table devices-table">
+    <table className="admin-table devices-table">
       <thead>
         <tr>
-          <th>Name</th>
+          <th>Device name</th>
           <th>Kind</th>
-          <th>Price</th>
+          <th>Price (points)</th>
           <th>Active</th>
-          <th></th>
+          <th>Device key</th>
         </tr>
       </thead>
       <tbody>
@@ -142,26 +145,27 @@ function DeviceRow({ device, onUpdate, onNewKey, onError }) {
   return (
     <tr>
       <td>{device.name}</td>
-      <td>{device.kind}</td>
+      <td>{KIND_NAMES[device.kind] || device.kind}</td>
       <td>
         {device.kind === 'machine' ? (
           <span className="price-edit">
             <input value={price} onChange={(e) => setPrice(e.target.value)} />
-            <button onClick={savePrice} disabled={price === String(device.price)}>
+            <button className="outline small" onClick={savePrice} disabled={price === String(device.price)}>
               Save
             </button>
           </span>
         ) : (
-          '-'
+          '—'
         )}
       </td>
       <td>
-        <button className={device.active ? 'toggle on' : 'toggle off'} onClick={toggle}>
+        <span className="switch-line">
+          <button className="switch" role="switch" aria-checked={device.active} aria-label={`${device.name} active`} onClick={toggle} />
           {device.active ? 'On' : 'Off'}
-        </button>
+        </span>
       </td>
       <td>
-        <button className="secondary" onClick={() => onNewKey(device.name)}>
+        <button className="outline small" onClick={() => onNewKey(device.name)}>
           New key
         </button>
       </td>
@@ -196,8 +200,8 @@ function AddDeviceForm({ onAdded, onError }) {
   }
 
   return (
-    <form className="add-device" onSubmit={add}>
-      <h3>Add device</h3>
+    <form className="admin-card add-device" onSubmit={add}>
+      <h2>Add device</h2>
       <label>
         Name
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="machine-9" />
@@ -207,7 +211,7 @@ function AddDeviceForm({ onAdded, onError }) {
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
           {KINDS.map((k) => (
             <option key={k} value={k}>
-              {k}
+              {KIND_NAMES[k]}
             </option>
           ))}
         </select>
