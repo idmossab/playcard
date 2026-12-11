@@ -1,6 +1,6 @@
-// Panda Land - machine card reader, step E1.
-// Reads an NFC card, shows its UID on the screen and on Serial, and beeps.
-// No Wi-Fi yet.
+// Panda Land - machine card reader, step E2.
+// Connects to Wi-Fi, asks the backend who this reader is (GET /api/device/me),
+// and reads cards like in E1 (no tap request to the backend yet).
 
 #include <Arduino.h>
 #include <SPI.h>               // the bus the card reader uses
@@ -8,6 +8,12 @@
 #include <MFRC522.h>           // the RC522 card reader
 #include <Adafruit_GFX.h>      // drawing text on the screen
 #include <Adafruit_SSD1306.h>  // the SSD1306 OLED screen
+#include <WiFi.h>              // Wi-Fi
+#include <WiFiClientSecure.h>  // https connections
+#include <HTTPClient.h>        // HTTP requests (GET, POST)
+#include <ArduinoJson.h>       // reading the JSON answers
+
+#include "config.h"            // Wi-Fi name, backend address, device key (copy of config.example.h)
 
 // ---------- Pins (GPIO numbers on the ESP32) ----------
 
@@ -37,10 +43,28 @@ const unsigned long SAME_CARD_PAUSE_MS = 2000; // the same card is ignored for t
 const unsigned int BEEP_HZ = 2000;             // beep pitch
 const unsigned long BEEP_MS = 100;             // beep length
 
+const unsigned long WIFI_WAIT_MS = 15000;      // how long to wait for Wi-Fi at start
+const unsigned long CHECK_EVERY_MS = 10000;    // ask the backend again every 10 seconds
+const int HTTP_TIMEOUT_MS = 5000;              // give up on an answer after 5 seconds
+
+// ---------- The state of the reader ----------
+
+// Status says if the reader can work. The screen shows it when no card is on it.
+enum Status {
+  NO_WIFI,         // not connected to Wi-Fi
+  OUT_OF_SERVICE,  // Wi-Fi OK, but no good answer from the backend
+  BAD_KEY,         // the backend does not know DEVICE_KEY (or the device is switched off)
+  READY            // the backend knows us: cards can be used
+};
+
 // ---------- The parts and what the program remembers ----------
 
 MFRC522 cardReader(PIN_RFID_SS, PIN_RFID_RST);
 Adafruit_SSD1306 screen(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);  // -1: the screen has no reset pin
+
+Status status = NO_WIFI;
+String deviceName = "";           // from the backend, e.g. "machine-1"
+unsigned long lastCheckAt = 0;    // when we last asked the backend (millis)
 
 String lastUid = "";              // the last card we read
 unsigned long lastReadAt = 0;     // when we read it (millis)
@@ -49,7 +73,7 @@ bool showingCard = false;         // true while a UID is on the screen
 // ---------- Screen ----------
 
 // showScreen clears the screen and writes a small title and a bigger message under it.
-void showScreen(const char *title, const String &message, int messageSize) {
+void showScreen(const String &title, const String &message, int messageSize) {
   screen.clearDisplay();
   screen.setTextColor(SSD1306_WHITE);
 
@@ -64,12 +88,97 @@ void showScreen(const char *title, const String &message, int messageSize) {
   screen.display();            // nothing appears until display() is called
 }
 
-// showIdle is the waiting screen.
-void showIdle() {
-  showScreen("Panda Land", "Tap your card", 2);
+// showStatus shows what the reader is waiting for, from the current status.
+void showStatus() {
+  if (status == READY) {
+    showScreen(deviceName, "Tap your card", 2);
+  } else if (status == BAD_KEY) {
+    showScreen("Panda Land", "Bad key", 2);
+  } else if (status == OUT_OF_SERVICE) {
+    showScreen("Panda Land", "Out of service", 2);
+  } else {
+    showScreen("Panda Land", "No Wi-Fi", 2);
+  }
 }
 
-// ---------- Card reader ----------
+// ---------- Wi-Fi ----------
+
+// connectWiFi starts the Wi-Fi and waits up to 15 seconds for it, showing "Wi-Fi..." meanwhile.
+// It returns true when connected. If not, the ESP32 keeps trying by itself in the background.
+bool connectWiFi() {
+  showScreen("Panda Land", "Wi-Fi...", 2);
+  WiFi.mode(WIFI_STA);                     // STA = a normal Wi-Fi client, like a phone
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD, WIFI_CHANNEL);
+
+  unsigned long startedAt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - startedAt < WIFI_WAIT_MS) {
+    delay(250);                            // waiting here is fine: nothing else to do at start
+  }
+  return WiFi.status() == WL_CONNECTED;
+}
+
+// ---------- Backend ----------
+
+// readDeviceName reads {"ok":true,"name":"machine-1",...} and keeps the name.
+// It returns false if the text is not JSON.
+bool readDeviceName(const String &body) {
+  JsonDocument doc;
+  DeserializationError error = deserializeJson(doc, body);
+  if (error) {
+    Serial.printf("Bad JSON: %s\n", error.c_str());
+    return false;
+  }
+  deviceName = doc["name"] | "?";          // "?" if the answer has no "name"
+  return true;
+}
+
+// askWhoAmI calls GET /api/device/me with our key, and returns the new status.
+// On 200 it also saves the device name from the JSON answer.
+Status askWhoAmI() {
+  // WiFiClientSecure does the https part (encryption).
+  // FOR TESTS ONLY: setInsecure() accepts any server certificate, so a fake server
+  // could pretend to be ours. Fine for a temporary test tunnel, never for the real hall.
+  WiFiClientSecure secureClient;
+  secureClient.setInsecure();
+
+  HTTPClient http;
+  http.setConnectTimeout(HTTP_TIMEOUT_MS);
+  http.setTimeout(HTTP_TIMEOUT_MS);
+  String url = String(API_BASE_URL) + "/api/device/me";
+  if (!http.begin(secureClient, url)) {
+    return OUT_OF_SERVICE;                 // the address in config.h is not a valid URL
+  }
+  http.addHeader("X-Device-Key", DEVICE_KEY);
+
+  int code = http.GET();                   // sends the request and waits for the answer
+  Status result = OUT_OF_SERVICE;          // no answer (code < 0), or any other code
+  if (code == 200) {
+    result = readDeviceName(http.getString()) ? READY : OUT_OF_SERVICE;
+  } else if (code == 401) {
+    result = BAD_KEY;
+  }
+  Serial.printf("GET /api/device/me -> %d\n", code);
+
+  http.end();                              // close the connection
+  return result;
+}
+
+// checkConnection finds the new status: no Wi-Fi, or the backend's answer.
+// It redraws the screen, unless a card UID is on it (that screen ends by itself).
+void checkConnection() {
+  if (WiFi.status() != WL_CONNECTED) {
+    status = NO_WIFI;
+    WiFi.reconnect();                      // try again
+  } else {
+    status = askWhoAmI();
+  }
+  lastCheckAt = millis();
+  if (!showingCard) {
+    showStatus();
+  }
+}
+
+// ---------- Card reader (as in E1) ----------
 
 // uidToText turns the UID bytes into text like "04:A1:B2:C3":
 // two uppercase hex digits per byte, ":" between the bytes.
@@ -132,17 +241,27 @@ void setup() {
 
   showScreen("", "Panda Land", 2);
   delay(1500);                   // a short welcome, only once at start
-  showIdle();
-  Serial.println("Ready. Tap your card.");
+
+  if (connectWiFi()) {
+    showScreen("Panda Land", "Wi-Fi OK", 2);
+    Serial.print("Wi-Fi OK, IP ");
+    Serial.println(WiFi.localIP());
+    delay(1000);
+  }
+  checkConnection();             // asks the backend (or shows "No Wi-Fi")
 }
 
 // loop runs again and again, forever.
-// It never waits with delay(), so a card is noticed at once.
 void loop() {
-  // After 2 seconds, the UID screen goes back to "Tap your card".
+  // Every 10 seconds: check Wi-Fi and the backend again.
+  if (millis() - lastCheckAt >= CHECK_EVERY_MS) {
+    checkConnection();
+  }
+
+  // After 2 seconds, the UID screen goes back to the status screen.
   if (showingCard && millis() - lastReadAt >= SHOW_CARD_MS) {
-    showIdle();
     showingCard = false;
+    showStatus();
   }
 
   String uid = readCard();

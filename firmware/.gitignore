@@ -1,2 +1,5 @@
 # PlatformIO build output and downloaded libraries
 .pio/
+
+# The reader's own settings (Wi-Fi password, device key). config.example.h is saved instead.
+src/config.h
